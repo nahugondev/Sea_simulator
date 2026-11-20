@@ -43,6 +43,8 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - Une enclave de falaises de calcaire érodé entoure la zone de nage, avec une marge : la roche n'y entre jamais
 - Falaises générées par le code : grandes masses arrondies, poches creusées par l'eau, alcôves, sommet arrondi en plateau
 - Contour irrégulier (baies et avancées) pour ne pas trahir la forme rectangulaire de la zone de nage
+- **Crête irrégulière** : la hauteur des falaises varie le long du contour (pans hauts et bas, cols, quelques aiguilles), sans jamais descendre sous le haut de la zone de nage ni dépasser la surface
+- **Corniches** : par endroits, la paroi forme des marches presque horizontales, comme d'anciens niveaux de la mer ; le plateau au-dessus redescend vers l'extérieur
 - Sol de sable en dunes douces, avec des rochers posés dessus
 - Textures réelles projetées sur les trois axes (triplanaire) avec l'éclairage PBR d'URP ; une seconde lecture de la texture à une autre échelle casse la répétition du motif
 - Tous les réglages (taille, relief, contour, plateau) se font dans l'Inspector de l'objet `Enclave`

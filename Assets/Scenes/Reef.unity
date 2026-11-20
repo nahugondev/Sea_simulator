@@ -1182,16 +1182,16 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Environment.ReefScatter
   enclave: {fileID: 1940940675}
-  floorCoralDensity: 10
-  wallCoralDensity: 25
-  algaeDensity: 400
-  wallAlgaeShare: 0.15
-  patchCoverage: 0.45
-  patchSize: 14
-  lightPreference: 0.5
-  recessAvoidance: 0.8
-  meadowCoverage: 0.3
-  algaeAvoidCorals: 0.7
+  floorCoralDensity: 41.4
+  wallCoralDensity: 57.2
+  algaeDensity: 691
+  wallAlgaeShare: 0.414
+  patchCoverage: 0.269
+  patchSize: 24.2
+  lightPreference: 0.447
+  recessAvoidance: 0.763
+  meadowCoverage: 0.287
+  algaeAvoidCorals: 0.816
   swimClearance: 0.2
   keepClear:
   - {fileID: 1728057307}
@@ -1696,13 +1696,25 @@ MonoBehaviour:
   swimSize: {x: 65, y: 35, z: 65}
   wallMargin: 3
   cornerRadius: 18
-  heightAbove: 10
+  heightAbove: 7
   resolution: 0.35
   outlineIrregularity: 14
   outlineScale: 20
+  crestVariation: 4
+  crestScale: 30
+  crestDetail: 1.2
+  saddles: 0.35
+  peaks: 0.35
+  peakHeight: 5
+  minCrestAbove: 2
+  maxHeightAbove: 16.5
+  ledgeCount: 2
+  ledgeDepth: 2.5
+  ledgeCoverage: 0.5
   shoulderRadius: 4
   plateauWidth: 18
   plateauRelief: 1.5
+  plateauDrop: 5
   outwardRelief: 2.5
   inwardRelief: 2.2
   massSize: 10

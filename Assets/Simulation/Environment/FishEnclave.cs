@@ -30,8 +30,8 @@ namespace SeaSim.Environment
         [SerializeField, Min(0.5f)] float wallMargin = 3f;
         [Tooltip("Corner radius of the base outline (m). Larger = rounder enclave; the sides move out to keep the margin.")]
         [SerializeField, Min(0f)] float cornerRadius = 18f;
-        [Tooltip("How far the cliffs rise above the swimming volume (m).")]
-        [SerializeField, Min(0f)] float heightAbove = 10f;
+        [Tooltip("Typical height of the cliff face above the swimming volume (m). The crest wanders around it (see Crest).")]
+        [SerializeField, Min(0f)] float heightAbove = 7f;
         [Tooltip("Distance between mesh vertices (m). Keep it well below the pocket size; finer detail comes from the textures.")]
         [SerializeField, Range(0.2f, 2f)] float resolution = 0.35f;
 
@@ -42,6 +42,33 @@ namespace SeaSim.Environment
         [Tooltip("Typical length of the bays and headlands along the outline.")]
         [SerializeField, Min(2f)] float outlineScale = 20f;
 
+        [Header("Crest (m): the height of the cliffs varies along the outline")]
+        [Tooltip("How much the crest rises and falls around its typical height, over long stretches of cliff.")]
+        [SerializeField, Min(0f)] float crestVariation = 4f;
+        [Tooltip("Typical length of a high or low stretch of cliff.")]
+        [SerializeField, Min(2f)] float crestScale = 30f;
+        [Tooltip("Smaller bumps and notches along the crest.")]
+        [SerializeField, Min(0f)] float crestDetail = 1.2f;
+        [Tooltip("How often the crest dips into a saddle (0 = never, 1 = often), down to the lowest crest height.")]
+        [SerializeField, Range(0f, 1f)] float saddles = 0.35f;
+        [Tooltip("How often a peak or spire rises above the crest (0 = never, 1 = often).")]
+        [SerializeField, Range(0f, 1f)] float peaks = 0.35f;
+        [Tooltip("How far a peak rises above the crest.")]
+        [SerializeField, Min(0f)] float peakHeight = 5f;
+        [Tooltip("Lowest crest above the swimming volume: never lower, so the fish always turn back in front of rock, " +
+                 "not in open water.")]
+        [SerializeField, Min(0f)] float minCrestAbove = 2f;
+        [Tooltip("Highest rock above the swimming volume (plateau and peaks included). Keep it below the water surface.")]
+        [SerializeField, Min(1f)] float maxHeightAbove = 16.5f;
+
+        [Header("Ledges (m): steps in the cliff face, like old sea levels")]
+        [Tooltip("Up to how many ledges a stretch of cliff has.")]
+        [SerializeField, Range(0, 2)] int ledgeCount = 2;
+        [Tooltip("How far the face above a ledge is set back.")]
+        [SerializeField, Min(0f)] float ledgeDepth = 2.5f;
+        [Tooltip("Share of the outline where ledges are found.")]
+        [SerializeField, Range(0f, 1f)] float ledgeCoverage = 0.5f;
+
         [Header("Top of the cliffs (m)")]
         [Tooltip("Radius of the rounded shoulder where the cliff face turns into the plateau above it.")]
         [SerializeField, Min(0.5f)] float shoulderRadius = 4f;
@@ -49,6 +76,8 @@ namespace SeaSim.Environment
         [SerializeField, Min(0f)] float plateauWidth = 18f;
         [Tooltip("Height of the gentle swells on the plateau.")]
         [SerializeField, Min(0f)] float plateauRelief = 1.5f;
+        [Tooltip("How much the plateau drops away from the cliff edge, at most (varies along the outline).")]
+        [SerializeField, Min(0f)] float plateauDrop = 5f;
 
         [Header("Cliff shape (m)")]
         [Tooltip("Depth of the alcoves and of the gaps between rock masses.")]
@@ -161,18 +190,17 @@ namespace SeaSim.Environment
             float perimeter = 2f * (2f * hx - 2f * r) + 2f * (2f * hz - 2f * r) + 2f * math.PI * r;
 
             float yBottom = FloorY - 2f;   // below the sand, so no gap shows
-            float yTop = swimSize.y * 0.5f + heightAbove;
+            float swimTop = swimSize.y * 0.5f;
 
-            // Each column follows a profile: straight up the cliff face, a quarter-circle shoulder turning away from
-            // the fish, then a plateau. The profile is sampled by arc length so rows stay evenly spaced.
-            float faceLength = yTop - yBottom;
-            float shoulderLength = 0.5f * math.PI * shoulderRadius;
-            float profileLength = faceLength + shoulderLength + plateauWidth;
+            // Each column follows its own profile (see ColumnProfile): up the cliff face, with ledges, to a crest whose
+            // height varies along the outline, over a rounded shoulder, then a plateau dropping away from the fish.
+            // Every column has the same number of rows (the mesh is a grid), spread evenly along its own profile.
             // The outline runs further out than the rounded rectangle, so the perimeter is longer: sample it more.
             int columns = math.max(8, (int)math.ceil(perimeter * (1f + outlineIrregularity / math.min(hx, hz)) / resolution));
-            int rows = math.max(2, (int)math.ceil(profileLength / resolution));
-            int start = vertices.Count;
-
+            var basePoints = new float2[columns + 1];
+            var outwards = new float2[columns + 1];
+            var profile = new List<float4>();
+            float longest = 0f;
             for (int c = 0; c <= columns; c++)
             {
                 PathPoint(perimeter * c / columns, hx, hz, r, out float2 basePoint, out float2 outward);
@@ -180,34 +208,31 @@ namespace SeaSim.Environment
                 if (c == columns) PathPoint(0f, hx, hz, r, out basePoint, out outward); // close the loop exactly
                 float2 o = basePoint / outlineScale + seed * 3.7f;
                 float wander = 0.5f + 0.5f * (noise.snoise(o) * 0.7f + noise.snoise(o * 2.3f + 11f) * 0.3f);
-                basePoint += outward * wander * outlineIrregularity;
+                basePoints[c] = basePoint + outward * wander * outlineIrregularity;
+                outwards[c] = outward;
+                longest = math.max(longest, ColumnProfile(basePoints[c], yBottom, swimTop, profile, out _, out _));
+            }
+            int rows = math.max(2, (int)math.ceil(longest / resolution));
+            int start = vertices.Count;
 
+            for (int c = 0; c <= columns; c++)
+            {
+                float2 basePoint = basePoints[c], outward = outwards[c];
+                float length = ColumnProfile(basePoint, yBottom, swimTop, profile, out _, out float smoothTop);
+                int segment = 0;
                 for (int row = 0; row <= rows; row++)
                 {
-                    float s = profileLength * row / rows;
-                    float outwardOffset, y, faceWeight;
-                    if (s <= faceLength)
-                    {
-                        outwardOffset = 0f; y = yBottom + s; faceWeight = 1f;
-                    }
-                    else if (s <= faceLength + shoulderLength)
-                    {
-                        float angle = (s - faceLength) / shoulderRadius;
-                        outwardOffset = shoulderRadius * (1f - math.cos(angle));
-                        y = yTop + shoulderRadius * math.sin(angle);
-                        faceWeight = math.cos(angle);
-                    }
-                    else
-                    {
-                        outwardOffset = shoulderRadius + (s - faceLength - shoulderLength);
-                        y = yTop + shoulderRadius;
-                        faceWeight = 0f;
-                    }
+                    // Walk along the profile polyline (x = outward offset, y = height, z = arc length, w = face weight).
+                    float s = length * row / rows;
+                    while (segment < profile.Count - 2 && profile[segment + 1].z < s) segment++;
+                    float4 a = profile[segment], b = profile[segment + 1];
+                    float4 q = math.lerp(a, b, math.saturate((s - a.z) / math.max(b.z - a.z, 1e-5f)));
+                    float outwardOffset = q.x, y = q.y, faceWeight = q.w;
 
                     float3 p = new float3(basePoint.x, y, basePoint.y) + new float3(outward.x, 0f, outward.y) * outwardOffset;
                     // Cliff relief pushes sideways on the face and fades out over the shoulder; the plateau gets
                     // gentle vertical swells instead.
-                    float carve = CliffDisplacement(p, yBottom, yTop, out float cavity);
+                    float carve = CliffDisplacement(p, yBottom, smoothTop, out float cavity);
                     p.xz -= outward * carve * faceWeight;
                     float swell = noise.snoise(p.xz * 0.08f + seed * 5.3f) * 0.7f + noise.snoise(p.xz * 0.25f + 3f) * 0.3f;
                     p.y += swell * plateauRelief * (1f - faceWeight);
@@ -224,6 +249,140 @@ namespace SeaSim.Environment
                 // Winding chosen so the faces look inward, toward the fish (Unity front faces are clockwise).
                 triangles.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
             }
+        }
+
+        /// <summary>
+        /// Height of the cliff face above the swimming volume at a point of the outline (m). Natural cliffs do not
+        /// have a level top: long high and low stretches, small bumps, saddles sagging down to the lowest crest and a
+        /// few spires. All of it comes from noise sampled at the point, so the crest is continuous around the loop.
+        /// </summary>
+        float CrestHeight(float2 p) => CrestHeight(p, out _);
+
+        /// <param name="smooth">The same crest without its small bumps and peaks: the cliff's large-scale shape
+        /// (overhangs, alcoves) follows this one, so it does not jump from one column to the next under a peak.</param>
+        float CrestHeight(float2 p, out float smooth)
+        {
+            float2 q = p / crestScale + seed * 1.91f;
+            // Noise values bunch up around 0: stretch them so the whole range is actually used.
+            float large = math.clamp(noise.snoise(q) * 1.4f, -1f, 1f);
+            float h = heightAbove + crestVariation * large;
+
+            // Saddles: where their own (slower) noise is high, the crest sags down to its lowest height.
+            if (saddles > 0f)
+            {
+                float s = noise.snoise(p / (crestScale * 0.8f) + seed * 4.1f + 31f);
+                float threshold = 0.85f - 0.6f * saddles;
+                h = math.lerp(h, minCrestAbove, math.smoothstep(threshold, threshold + 0.2f, s));
+            }
+            smooth = Ceiling(h);
+
+            h += crestDetail * noise.snoise(p / (crestScale * 0.2f) + seed * 2.3f + 7.7f);
+            // Peaks: spires rising above the crest.
+            if (peaks > 0f)
+            {
+                float k = noise.snoise(p / 12f + seed * 5.7f + 53f);
+                float threshold = 0.8f - 0.5f * peaks;
+                float peak = math.smoothstep(threshold, threshold + 0.25f, k);
+                h += peak * peak * peakHeight;
+            }
+            return Ceiling(h);
+        }
+
+        /// <summary>Keeps a crest height between the lowest crest and the ceiling, easing in instead of a flat cut.</summary>
+        float Ceiling(float h)
+        {
+            float ceiling = maxHeightAbove - shoulderRadius - plateauRelief; // the shoulder and swells sit on top
+            const float Ease = 2.5f;
+            if (h > ceiling - Ease) h = ceiling - Ease * math.exp(-(h - (ceiling - Ease)) / Ease);
+            return math.max(h, minCrestAbove);
+        }
+
+        /// <summary>
+        /// The ledges of one column: their heights (x, y) and how far the face above each is set back (z, w).
+        /// Ledges are old sea levels, so they run almost level (a gentle wander of about a metre), and are only found
+        /// on some stretches of the outline.
+        /// </summary>
+        float4 Ledges(float2 p, float yBottom, float yTop)
+        {
+            var ledges = new float4(0f, 0f, 0f, 0f);
+            float typicalTop = swimSize.y * 0.5f + heightAbove;
+            for (int i = 0; i < ledgeCount; i++)
+            {
+                float presence = noise.snoise(p / (crestScale * 0.7f) + seed * 6.1f + 100f + i * 37f);
+                // Wide fade: a ledge tapers off over several metres at its ends instead of stopping in a sharp corner.
+                float threshold = 0.3f - 1.2f * ledgeCoverage;
+                float mask = math.smoothstep(threshold, threshold + 0.9f, presence);
+                // Depth also wanders, so a ledge widens and narrows along its length.
+                mask *= 0.55f + 0.45f * noise.snoise(p / 12f + seed * 2.9f + i * 19f);
+                if (mask <= 0f) continue;
+                float level = 0.35f + 0.3f * i;
+                float ledgeY = math.lerp(yBottom, typicalTop, level) + 1f * noise.snoise(p / 25f + seed * 1.3f + i * 11f);
+                if (ledgeY < FloorY + 3f) continue; // not in the sand
+                // Fades out where the crest comes down to it (a saddle), instead of stopping short.
+                mask *= math.smoothstep(ledgeY + 1f, ledgeY + 3f, yTop);
+                ledges[i] = ledgeY;
+                ledges[i + 2] = ledgeDepth * mask;
+            }
+            return ledges;
+        }
+
+        /// <summary>
+        /// Outward offset of the cliff face at height y (m): the face above each ledge is set back, with a short rise
+        /// so the ledge's top is nearly flat (corals can grow on it).
+        /// </summary>
+        static float LedgeOffset(float4 ledges, float y)
+            => ledges.z * math.smoothstep(ledges.x - 0.4f, ledges.x + 0.4f, y)
+             + ledges.w * math.smoothstep(ledges.y - 0.4f, ledges.y + 0.4f, y);
+
+        /// <summary>
+        /// The cliff's cross-section at one point of the outline, as a polyline in (outward offset, height), with its
+        /// arc length and face weight (1 on the face, fading over the shoulder, 0 on the plateau): x, y, z, w.
+        /// Returns the total length; yTop = top of the face.
+        /// </summary>
+        float ColumnProfile(float2 p, float yBottom, float swimTop, List<float4> points, out float yTop, out float smoothTop)
+        {
+            points.Clear();
+            yTop = swimTop + CrestHeight(p, out float smoothCrest);
+            smoothTop = swimTop + smoothCrest;
+            float length = 0f;
+            float2 previous = new float2(0f, yBottom);
+
+            void Add(float outward, float y, float weight)
+            {
+                var point = new float2(outward, y);
+                length += math.distance(previous, point);
+                previous = point;
+                points.Add(new float4(outward, y, length, weight));
+            }
+
+            // The face, with its ledges (fine steps: the ledges are short in height).
+            var ledges = Ledges(p, yBottom, smoothTop);
+            int faceSteps = math.max(2, (int)math.ceil((yTop - yBottom) / 0.1f));
+            for (int i = 0; i <= faceSteps; i++)
+            {
+                float y = math.lerp(yBottom, yTop, (float)i / faceSteps);
+                Add(LedgeOffset(ledges, y), y, 1f);
+            }
+            float topOffset = previous.x;
+
+            // A quarter-circle shoulder turning away from the fish.
+            const int ShoulderSteps = 12;
+            for (int i = 1; i <= ShoulderSteps; i++)
+            {
+                float angle = 0.5f * math.PI * i / ShoulderSteps;
+                Add(topOffset + shoulderRadius * (1f - math.cos(angle)), yTop + shoulderRadius * math.sin(angle), math.cos(angle));
+            }
+
+            // The plateau, dropping away from the cliff edge by an amount that varies along the outline.
+            float drop = plateauDrop * (0.5f + 0.5f * noise.snoise(p / crestScale + seed * 8.3f + 71f));
+            int plateauSteps = math.max(1, (int)math.ceil(plateauWidth / 0.25f));
+            for (int i = 1; i <= plateauSteps; i++)
+            {
+                float d = plateauWidth * i / plateauSteps;
+                float t = d / math.max(plateauWidth, 1e-3f);
+                Add(topOffset + shoulderRadius + d, yTop + shoulderRadius - drop * t * math.sqrt(t), 0f);
+            }
+            return length;
         }
 
         /// <summary>
