@@ -47,6 +47,16 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - Textures réelles projetées sur les trois axes (triplanaire) avec l'éclairage PBR d'URP ; une seconde lecture de la texture à une autre échelle casse la répétition du motif
 - Tous les réglages (taille, relief, contour, plateau) se font dans l'Inspector de l'objet `Enclave`
 
+## Récif
+
+- **Coraux et algues placés par le code**, au hasard mais selon des règles de croissance simples : massifs de coraux, prairies d'herbiers entre eux, préférence pour la lumière et la roche exposée plutôt que les creux
+- Chaque espèce pousse là où elle vit en vrai : coraux tables sur les surfaces plates, gorgones sur les parois, herbiers sur le sable
+- **Curseurs de densité** (coraux au sol, coraux sur les parois, algues) dans l'Inspector de l'objet `Reef`, avec un aperçu en direct
+- Rien ne pousse dans la zone de nage ni dans l'épave ; une même graine redonne toujours le même récif
+- Placement calculé en parallèle (**C# Job System** + **Burst**) : environ 25 ms pour des milliers de colonies
+- Herbiers et algues générés par le code ; ils ondulent dans le courant, comme les gorgones
+- Affichage en **GPU instancing**, avec les mêmes caustiques que le reste du décor ; le récif coûte environ 1,3 ms par image
+
 ## Lumière et eau
 
 - **Caustiques** : le filet de lumière mouvant que les vagues projettent sur le sable, la roche et les poissons. Un seul motif, calculé une fois par image, est partagé par tout le décor

@@ -90,6 +90,11 @@ namespace SeaSim.Environment
         /// <summary>The volume fish swim in (world space).</summary>
         public Bounds SwimVolume => new Bounds(transform.position, swimSize);
 
+        /// <summary>The generated mesh (local space; submesh 0 = rock, 1 = sand; UV0.x = cavity). Null before the first build.</summary>
+        public Mesh Mesh => mesh;
+        /// <summary>Increases every time the mesh is rebuilt, so things placed on it (e.g. the reef) can follow.</summary>
+        public int Version { get; private set; }
+
         float FloorY => -swimSize.y * 0.5f - floorDepth;
 
         void OnEnable()
@@ -145,6 +150,7 @@ namespace SeaSim.Environment
             mesh.SetTriangles(sand, 1);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
+            Version++;
         }
 
         // ---------------------------------------------------------------- cliffs

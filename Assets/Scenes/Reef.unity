@@ -448,6 +448,8 @@ MonoBehaviour:
   optionalFeatures:
   - {fileID: 7833122117494664109, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
   - {fileID: 143894069047590438, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
+  optionalComponents:
+  - {fileID: 913514709}
   warmupFrames: 300
   measuredFrames: 300
   stepSeconds: 0.02
@@ -1150,6 +1152,158 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &913514708
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 913514710}
+  - component: {fileID: 913514709}
+  m_Layer: 0
+  m_Name: Reef
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &913514709
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 913514708}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1181adca74dcc2c41abe1bc80f224806, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Environment.ReefScatter
+  enclave: {fileID: 1940940675}
+  floorCoralDensity: 10
+  wallCoralDensity: 25
+  algaeDensity: 400
+  wallAlgaeShare: 0.15
+  patchCoverage: 0.45
+  patchSize: 14
+  lightPreference: 0.5
+  recessAvoidance: 0.8
+  meadowCoverage: 0.3
+  algaeAvoidCorals: 0.7
+  swimClearance: 0.2
+  keepClear:
+  - {fileID: 1728057307}
+  keepClearMargin: 0.5
+  seed: 1
+  species:
+  - name: Brain coral
+    kind: 0
+    mesh: {fileID: 8434366955207112420, guid: 00e6c0a37deed50488342f1c3adffa49, type: 3}
+    generatedShape: 0
+    material: {fileID: 2100000, guid: ff1d935dfa58b8343952f711eef9c662, type: 2}
+    surfaces: 3
+    abundance: 1
+    slopeRange: {x: -0.3, y: 1}
+    alignToSurface: 0.9
+    spreadOutFromSurface: 0
+    scaleRange: {x: 0.6, y: 1.4}
+    sink: 0.15
+    castShadows: 1
+  - name: Branching coral
+    kind: 0
+    mesh: {fileID: 7594711848559871594, guid: 69066d47c4c328a4ea991a8a1c484356, type: 3}
+    generatedShape: 0
+    material: {fileID: 2100000, guid: ff1d935dfa58b8343952f711eef9c662, type: 2}
+    surfaces: 3
+    abundance: 1.2
+    slopeRange: {x: 0, y: 1}
+    alignToSurface: 0.5
+    spreadOutFromSurface: 0
+    scaleRange: {x: 0.7, y: 1.4}
+    sink: 0.05
+    castShadows: 1
+  - name: Sea fan
+    kind: 0
+    mesh: {fileID: 7144646062372188727, guid: 1979f83c56970214988809ec4aa39d49, type: 3}
+    generatedShape: 0
+    material: {fileID: 2100000, guid: bec5a71be8437e249b0fa734986e0054, type: 2}
+    surfaces: 3
+    abundance: 1
+    slopeRange: {x: -0.3, y: 0.7}
+    alignToSurface: 0.2
+    spreadOutFromSurface: 1
+    scaleRange: {x: 0.6, y: 1.3}
+    sink: 0.05
+    castShadows: 1
+  - name: Table coral
+    kind: 0
+    mesh: {fileID: -287622225879373978, guid: fc44b7f2788e86d4d88b48b8bbd903fc, type: 3}
+    generatedShape: 0
+    material: {fileID: 2100000, guid: ff1d935dfa58b8343952f711eef9c662, type: 2}
+    surfaces: 3
+    abundance: 0.8
+    slopeRange: {x: 0.85, y: 1}
+    alignToSurface: 0
+    spreadOutFromSurface: 0
+    scaleRange: {x: 0.5, y: 1.2}
+    sink: 0.1
+    castShadows: 1
+  - name: Tube sponges
+    kind: 0
+    mesh: {fileID: -1265234218549426840, guid: 3dbacec7b94670a4f9835704c51a336d, type: 3}
+    generatedShape: 0
+    material: {fileID: 2100000, guid: ff1d935dfa58b8343952f711eef9c662, type: 2}
+    surfaces: 3
+    abundance: 0.8
+    slopeRange: {x: -0.4, y: 1}
+    alignToSurface: 0.7
+    spreadOutFromSurface: 0
+    scaleRange: {x: 0.6, y: 1.3}
+    sink: 0.08
+    castShadows: 1
+  - name: Seagrass
+    kind: 1
+    mesh: {fileID: 0}
+    generatedShape: 1
+    material: {fileID: 2100000, guid: c303afd2b7dee3840806ef7051660f62, type: 2}
+    surfaces: 1
+    abundance: 3
+    slopeRange: {x: 0.7, y: 1}
+    alignToSurface: 0.2
+    spreadOutFromSurface: 0
+    scaleRange: {x: 0.7, y: 1.4}
+    sink: 0
+    castShadows: 0
+  - name: Ribbon algae
+    kind: 1
+    mesh: {fileID: 0}
+    generatedShape: 2
+    material: {fileID: 2100000, guid: 2df655222f01fd64ab063da6e62cfc9a, type: 2}
+    surfaces: 3
+    abundance: 1
+    slopeRange: {x: 0.1, y: 1}
+    alignToSurface: 0.6
+    spreadOutFromSurface: 0
+    scaleRange: {x: 0.6, y: 1.3}
+    sink: 0.05
+    castShadows: 0
+--- !u!4 &913514710
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 913514708}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1170969645
 GameObject:
   m_ObjectHideFlags: 0
@@ -1405,6 +1559,11 @@ MonoBehaviour:
   seed: 1970
   spawnClusters: 6
   castShadows: 1
+--- !u!23 &1728057307 stripped
+MeshRenderer:
+  m_CorrespondingSourceObject: {fileID: -7511558181221131132, guid: 801c829ab98d5fa4c85676677590e3ee, type: 3}
+  m_PrefabInstance: {fileID: 1326686642}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1897237970
 GameObject:
   m_ObjectHideFlags: 0
@@ -1739,3 +1898,4 @@ SceneRoots:
   - {fileID: 35495547}
   - {fileID: 316488778}
   - {fileID: 1326686642}
+  - {fileID: 913514710}
