@@ -90,6 +90,7 @@ namespace SeaSim.Fish
         [ReadOnly] public NativeArray<float> sortedLight;
         [ReadOnly] public NativeArray<float> cruiseSpeeds;     // original index
         [ReadOnly] public NativeArray<float2> temperament;     // original index: x = nervousness, y = vigor
+        [ReadOnly] public NativeArray<float4> homes;           // original index: top of its anemone, w = range (0 = none)
         [ReadOnly] public NativeArray<SpeciesData> species;
         public SwimVolumeData volume;
         public SchoolLightData schoolLight;
@@ -289,37 +290,63 @@ namespace SeaSim.Fish
             newLight[i] = math.max(schoolLight.minimum,
                 math.lerp(oldLight, lightTarget, math.saturate(deltaTime * schoolLight.response)));
 
+            // ---- Home (fish living in an anemone): how far out from it this fish is ----
+            float4 home = homes[i];
+            bool homed = home.w > 0f && data.livesInAnemone != 0;
+            float3 toHome = homed ? home.xyz - p : 0f;
+            float homeDist = math.length(toHome);
+            // 0 well inside its range, 1 at its edge and beyond.
+            float away01 = homed ? math.smoothstep(0.4f * home.w, home.w, homeDist) : 0f;
+
             // ---- Desired speed: own cruising speed, matched to neighbours, boosted by panic ----
             float2 temper = temperament[i];
             float burst = swim.burstSpeed * lengthI * temper.y;
             float desiredSpeed = math.lerp(cruiseSpeeds[i], burst, p01);
             if (count > 0)
                 desiredSpeed = math.lerp(desiredSpeed, neighbourSpeed / count, boids.speedMatching * (1f - p01));
+            // Around its anemone a fish dawdles; hidden in the tentacles it barely moves.
+            if (homed) desiredSpeed *= math.lerp(0.6f, 1f, away01) * math.lerp(1f, 0.3f, p01 * (1f - away01));
             desiredSpeed = math.clamp(desiredSpeed, swim.minSpeed * lengthI, burst);
 
             // ---- Steering ----
             // Young fish swim at adult speed, so they also need adult-like steering force (vigor).
             float maxSteer = boids.maxSteerForce * lengthI * temper.y * (1f + 2f * p01);
             float3 accel = 0;
+            // A fish living in an anemone hardly follows the others: it keeps to its home instead.
+            float schooling = homed ? data.home.schooling : 1f;
             if (count > 0)
             {
-                accel += SteerTowards(v, alignment, desiredSpeed, maxSteer) * boids.alignmentWeight * (1f + p01);
+                accel += SteerTowards(v, alignment, desiredSpeed, maxSteer) * boids.alignmentWeight * (1f + p01) * schooling;
                 accel += SteerTowards(v, cohesion / count - p, desiredSpeed, maxSteer)
                          * boids.cohesionWeight * (1f - escape.cohesionDrop * p01)
-                         * (1f + math.saturate(temper.y - 1f) * 0.8f); // the young stay close to the group
+                         * (1f + math.saturate(temper.y - 1f) * 0.8f) // the young stay close to the group
+                         * schooling;
             }
             if (math.lengthsq(separation) > 0f)
                 accel += SteerTowards(v, separation, desiredSpeed, maxSteer) * boids.separationWeight * math.min(math.length(separation), 2f);
             if (math.lengthsq(otherSpeciesAway) > 0f)
                 accel += SteerTowards(v, otherSpeciesAway, desiredSpeed, maxSteer) * boids.otherSpeciesWeight * math.min(math.length(otherSpeciesAway), 2f);
-            if (math.lengthsq(flee) > 0f)
+            if (homed)
+            {
+                // Drawn back once it strays toward the edge of its range; when alarmed, it dives into the tentacles
+                // (just below the top of the anemone) instead of fleeing into open water.
+                float3 refuge = toHome - new float3(0f, 0.25f * home.w * p01, 0f);
+                float pull = data.home.homeWeight * math.max(away01 * away01, 1.5f * p01);
+                if (pull > 0f) accel += SteerTowards(v, refuge, desiredSpeed, maxSteer) * pull;
+                if (math.lengthsq(flee) > 0f) accel += SteerTowards(v, flee, burst, maxSteer) * escape.fleeWeight * 0.2f;
+            }
+            else if (math.lengthsq(flee) > 0f)
                 accel += SteerTowards(v, flee, burst, maxSteer) * escape.fleeWeight;
 
-            // Soft containment in the shared swimming volume: the push grows deeper into the margin.
-            float3 local = p - volume.center;
-            float3 inner = math.max(volume.extents - volume.margin, 0.01f);
-            float3 over = math.max(math.abs(local) - inner, 0f) / math.max(volume.margin, 0.01f);
-            accel += -math.sign(local) * over * over * boids.boundsWeight * maxSteer;
+            // Soft containment in the shared swimming volume: the push grows deeper into the margin. A fish living
+            // in an anemone is held by its home instead (its anemone sits on the reef, outside the volume).
+            if (!homed)
+            {
+                float3 local = p - volume.center;
+                float3 inner = math.max(volume.extents - volume.margin, 0.01f);
+                float3 over = math.max(math.abs(local) - inner, 0f) / math.max(volume.margin, 0.01f);
+                accel += -math.sign(local) * over * over * boids.boundsWeight * maxSteer;
+            }
 
             // Fish swim mostly level.
             accel.y -= v.y * boids.levelingWeight;
@@ -453,6 +480,7 @@ namespace SeaSim.Fish
         [ReadOnly] public NativeArray<float> light;
         [ReadOnly] public NativeArray<float2> temperament;   // x = nervousness (0..1), y = vigor (thrust multiplier)
         [ReadOnly] public NativeArray<int> fishSpecies;
+        [ReadOnly] public NativeArray<float4> homes;          // top of its anemone, w = range (0 = no home)
         public SwimVolumeData volume;
         [ReadOnly] public NativeArray<SpeciesData> species;
         [WriteOnly] public NativeArray<Matrix4x4> matrices;
@@ -504,7 +532,17 @@ namespace SeaSim.Fish
             float3 p = positions[i] + v * deltaTime + corrections[i];
             // Hard limit: whatever the steering did, a fish never leaves its swimming volume (the enclave walls
             // stand beyond it). The soft containment in SteerJob normally keeps fish well inside already.
-            p = math.clamp(p, volume.center - volume.extents, volume.center + volume.extents);
+            float3 low = volume.center - volume.extents, high = volume.center + volume.extents;
+            float4 home = homes[i];
+            if (home.w > 0f)
+            {
+                // A fish living in an anemone may also be anywhere within its range of it, but never below the
+                // tentacles (the anemone sits on the sand or rock).
+                low = math.min(low, home.xyz - home.w);
+                high = math.max(high, home.xyz + home.w);
+                low.y = math.max(low.y, home.y - 0.3f * home.w);
+            }
+            p = math.clamp(p, low, high);
             positions[i] = p;
             velocities[i] = v;
 

@@ -14,6 +14,7 @@ namespace SeaSim.Environment
         public float2 slopeRange;
         public float alignToSurface;
         public bool spreadOutFromSurface;
+        public int rockOnly;        // 1 = grows on rock only (not on the sand)
         public float2 scaleRange;
         public float sink;
         public float3 boundsCenter, boundsExtents; // the mesh's bounds
@@ -124,13 +125,17 @@ namespace SeaSim.Environment
             float recess = t < s.rockIndexCount ? cavity[ia] + (cavity[ib] - cavity[ia]) * r.x + (cavity[ic] - cavity[ia]) * r.y : 0f;
 
             // 2. A species that can grow here (surface and slope), weighted by abundance.
-            c.species = PickSpecies(normal.y, rng.NextFloat());
+            // Rock: the enclave's rock triangles come first in its index list; objects (the wreck) are hard ground too.
+            bool onRock = s.surface == (int)ReefSurface.Objects || t < s.rockIndexCount;
+            c.species = PickSpecies(normal.y, onRock, rng.NextFloat());
             if (c.species < 0) { candidates[i] = c; return; }
             var sp = species[c.species];
 
             // 3. Growth conditions.
-            float coralPatch = math.smoothstep(s.coralThreshold - s.patchEdge, s.coralThreshold + s.patchEdge,
-                                               ReefNoise.Patch(p, s.patchSize, s.fieldOffset));
+            // An object (a wreck) is a patch of its own: hard ground in the middle of the sand, colonised all over.
+            float coralPatch = s.surface == (int)ReefSurface.Objects ? 1f
+                : math.smoothstep(s.coralThreshold - s.patchEdge, s.coralThreshold + s.patchEdge,
+                                  ReefNoise.Patch(p, s.patchSize, s.fieldOffset));
             float chance;
             if (s.kind == (int)ReefKind.Coral)
             {
@@ -138,6 +143,14 @@ namespace SeaSim.Environment
                 chance = coralPatch
                        * math.lerp(1f, 0.25f + 0.75f * light, s.lightPreference)
                        * (1f - s.recessAvoidance * math.smoothstep(0.35f, 0.9f, recess));
+            }
+            else if (s.kind == (int)ReefKind.Anemone || s.kind == (int)ReefKind.AnemoneClone)
+            {
+                // Anemones settle near the coral patches, in the light (their algae need it, like the corals'), but
+                // only where they can be seen from the swimming volume: not on the plateau above the cliffs.
+                float light = math.saturate((p.y - s.bottomY) / math.max(s.topY - s.bottomY, 1f));
+                chance = p.y > s.swimMax.y ? 0f
+                    : (0.3f + 0.7f * coralPatch) * math.lerp(1f, 0.25f + 0.75f * light, s.lightPreference);
             }
             else
             {
@@ -179,24 +192,25 @@ namespace SeaSim.Environment
             candidates[i] = c;
         }
 
-        int PickSpecies(float upFacing, float r)
+        int PickSpecies(float upFacing, bool onRock, float r)
         {
             float total = 0f;
-            for (int s = 0; s < species.Length; s++) total += Weight(species[s], upFacing);
+            for (int s = 0; s < species.Length; s++) total += Weight(species[s], upFacing, onRock);
             if (total <= 0f) return ReefCandidate.NoSpecies;
             float target = r * total;
             for (int s = 0; s < species.Length; s++)
             {
-                target -= Weight(species[s], upFacing);
+                target -= Weight(species[s], upFacing, onRock);
                 if (target <= 0f) return s;
             }
             return ReefCandidate.NoSpecies;
         }
 
-        float Weight(ReefSpeciesRule s, float upFacing)
+        float Weight(ReefSpeciesRule s, float upFacing, bool onRock)
         {
             if (s.kind != settings.kind || (s.surfaces & settings.surface) == 0) return 0f;
             if (upFacing < s.slopeRange.x || upFacing > s.slopeRange.y) return 0f;
+            if (s.rockOnly != 0 && !onRock) return 0f;
             return s.abundance;
         }
     }

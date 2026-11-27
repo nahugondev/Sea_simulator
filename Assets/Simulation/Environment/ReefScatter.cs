@@ -8,10 +8,25 @@ using UnityEngine.Rendering;
 
 namespace SeaSim.Environment
 {
-    public enum ReefKind { Coral, Algae }
+    /// <summary>
+    /// Corals and algae have density sliders; anemones are grown in the number the clownfish need (one per group, see
+    /// <see cref="SeaSim.Fish.HomeSettings"/>).
+    /// </summary>
+    public enum ReefKind
+    {
+        Coral,
+        Algae,
+        /// <summary>An anemone a group of clownfish lives in (one per group).</summary>
+        Anemone,
+        /// <summary>
+        /// The smaller clones a bubble-tip anemone buds around itself: an inhabited anemone sits in a small patch of
+        /// them, which makes it stand out on the rock. Nobody lives in them.
+        /// </summary>
+        AnemoneClone,
+    }
 
     [Flags]
-    public enum ReefSurface { Floor = 1, Walls = 2 }
+    public enum ReefSurface { Floor = 1, Walls = 2, Objects = 4 }
 
     /// <summary>One kind of coral or alga, and where it grows.</summary>
     [Serializable]
@@ -23,7 +38,7 @@ namespace SeaSim.Environment
         [Tooltip("3D model (its pivot at the base, growing along +Y). Ignored when a generated shape is chosen.")]
         public Mesh mesh;
         [Tooltip("Build the mesh in code instead of using a model.")]
-        public AlgaeShape generatedShape = AlgaeShape.None;
+        public GeneratedShape generatedShape = GeneratedShape.None;
         public Material material;
 
         [Header("Where it grows")]
@@ -34,6 +49,9 @@ namespace SeaSim.Environment
         [Tooltip("Surface slopes it settles on, as the up-facing of the surface: 1 = flat ground, 0 = vertical wall, " +
                  "-1 = overhang. Table corals need flat ground, sea fans like walls.")]
         public Vector2 slopeRange = new Vector2(0.3f, 1f);
+        [Tooltip("Grows on rock only (boulders, cliffs, ledges, objects), never on the sand. Bubble-tip anemones, for " +
+                 "example, anchor their foot in a crevice of the reef.")]
+        public bool rockOnly;
 
         [Header("Shape of each colony")]
         [Tooltip("0 = grows straight up whatever the slope, 1 = grows out perpendicular to the surface.")]
@@ -45,6 +63,14 @@ namespace SeaSim.Environment
         [Tooltip("How much of the colony's height is sunk into the surface, so its base never floats on a slope.")]
         [Range(0f, 0.5f)] public float sink = 0.05f;
         public bool castShadows = true;
+        [Tooltip("Level of detail of the model drawn into the shadow maps (0 = full model). In a shadow map a colony " +
+                 "covers a few texels and only its silhouette matters, so a simplified model casts the same shadow for " +
+                 "less. Keep 0 for thin, lacy shapes (branches, sea fans) whose silhouette the simplification breaks. " +
+                 "Needs 'Generate Mesh LODs' and 'Read/Write' in the model's import settings.")]
+        [Range(0, 6)] public int shadowLod;
+        [Tooltip("Level of detail of the model drawn on screen (0 = full model). For small, numerous colonies whose " +
+                 "detail does not show. Needs 'Generate Mesh LODs' and 'Read/Write' in the model's import settings.")]
+        [Range(0, 6)] public int meshLod;
     }
 
     /// <summary>
@@ -100,6 +126,20 @@ namespace SeaSim.Environment
         [SerializeField] Renderer[] keepClear = Array.Empty<Renderer>();
         [SerializeField, Min(0f)] float keepClearMargin = 0.5f;
 
+        [Header("Growing on objects")]
+        [Tooltip("Objects the reef also grows on, like an old wreck colonised by corals: their surface is sampled like the " +
+                 "enclave's (the keep-clear list does not apply to them). Their model needs Read/Write enabled.")]
+        [SerializeField] MeshFilter[] growOn = Array.Empty<MeshFilter>();
+        [Tooltip("Corals on those objects (colonies per 100 m², where conditions are ideal). Algae use the walls' share.")]
+        [SerializeField, Range(0f, 100f)] float objectCoralDensity = 60f;
+
+        [Header("Anemone patches")]
+        [Tooltip("Smaller clones budded around each inhabited anemone (min, max): bubble-tip anemones clone themselves " +
+                 "into tight patches, which makes them stand out on the rock.")]
+        [SerializeField] Vector2Int clonesPerAnemone = new Vector2Int(2, 4);
+        [Tooltip("How far from its anemone a clone grows (m).")]
+        [SerializeField, Min(0.2f)] float clonePatchRadius = 0.8f;
+
         [SerializeField] int seed = 1;
         [SerializeField] List<ReefSpecies> species = new List<ReefSpecies>();
 
@@ -114,7 +154,7 @@ namespace SeaSim.Environment
         // Per species: the placed colonies and the bounds enclosing them.
         readonly List<Matrix4x4[]> placed = new List<Matrix4x4[]>();
         readonly List<Bounds> placedBounds = new List<Bounds>();
-        readonly Dictionary<AlgaeShape, Mesh> generatedMeshes = new Dictionary<AlgaeShape, Mesh>();
+        readonly Dictionary<GeneratedShape, Mesh> generatedMeshes = new Dictionary<GeneratedShape, Mesh>();
         bool dirty = true;
         int builtVersion = -1;
 
@@ -163,8 +203,13 @@ namespace SeaSim.Environment
             foreach (var m in generatedMeshes.Values)
                 if (m != null) { if (Application.isPlaying) Destroy(m); else DestroyImmediate(m); }
             generatedMeshes.Clear();
+            foreach (var m in lodCopies.Values)
+                if (m != null && m.hideFlags == HideFlags.DontSave) { if (Application.isPlaying) Destroy(m); else DestroyImmediate(m); }
+            lodCopies.Clear();
             placed.Clear();
             placedBounds.Clear();
+            anemones.Clear();
+            AnemoneVersion++;
             DisposeSurfaces();
         }
 
@@ -179,20 +224,94 @@ namespace SeaSim.Environment
             }
         }
 
-        void Update()
+        void Update() => EnsureBuilt();
+
+        /// <summary>
+        /// Grows the reef now if anything it depends on changed (its settings, the enclave, the number of anemones the
+        /// fish need). Called every frame, and by the fish simulation before it reads <see cref="Anemones"/>.
+        /// </summary>
+        public void EnsureBuilt()
         {
             var e = Enclave;
             if (e == null || e.Mesh == null) return;
-            if (dirty || builtVersion != e.Version) Build(e);
+            if (dirty || builtVersion != e.Version || builtAnemonesNeeded != AnemonesNeeded()) Build(e);
         }
 
+        readonly List<Vector4> anemones = new List<Vector4>();
+        int builtAnemonesNeeded = -1;
+
+        /// <summary>The anemones grown for fish to live in: xyz = the top of the anemone (world), w = its radius (m).</summary>
+        public IReadOnlyList<Vector4> Anemones => anemones;
+        /// <summary>Increases every time the anemones are regrown, so the fish can find their new homes.</summary>
+        public int AnemoneVersion { get; private set; }
+
+        /// <summary>One anemone per group of fish living in anemones, over every enabled school.</summary>
+        static int AnemonesNeeded()
+        {
+            int needed = 0;
+            // Schools only register while playing; in edit mode, look them up so the anemones show while editing too.
+            IEnumerable<SeaSim.Fish.FishSchool> schools = Application.isPlaying
+                ? SeaSim.Fish.FishSchool.Active
+                : FindObjectsByType<SeaSim.Fish.FishSchool>(FindObjectsInactive.Exclude);
+            foreach (var school in schools)
+                if (school != null && school.isActiveAndEnabled && school.Species != null)
+                    needed += school.Species.AnemoneGroups(school.FishCountSetting);
+            return needed;
+        }
+
+        /// <summary>The mesh drawn on screen for a species.</summary>
         Mesh MeshOf(ReefSpecies s)
         {
-            if (s.generatedShape == AlgaeShape.None) return s.mesh;
-            if (!generatedMeshes.TryGetValue(s.generatedShape, out var m) || m == null)
-                generatedMeshes[s.generatedShape] = m = AlgaeMeshBuilder.Build(s.generatedShape, seed);
-            return m;
+            if (s.generatedShape != GeneratedShape.None)
+            {
+                if (!generatedMeshes.TryGetValue(s.generatedShape, out var m) || m == null)
+                    generatedMeshes[s.generatedShape] = m = ReefMeshBuilder.Build(s.generatedShape, seed);
+                return m;
+            }
+            // A model imported with mesh LODs stores every level's triangles one after the other in its submesh: drawn
+            // as is, all levels would show at once. Draw a copy holding only the full level.
+            if (s.mesh == null || s.mesh.lodCount <= 1) return s.mesh;
+            return LodCopy(s.mesh, math.clamp(s.meshLod, 0, s.mesh.lodCount - 1)) ?? s.mesh;
         }
+
+        /// <summary>The simplified mesh drawn into the shadow maps for a species, or null to cast with the full one.</summary>
+        Mesh ShadowMeshOf(ReefSpecies s)
+        {
+            if (!useShadowLods || s.generatedShape != GeneratedShape.None || s.mesh == null || s.shadowLod <= 0) return null;
+            if (s.mesh.lodCount <= 1) return null;
+            return LodCopy(s.mesh, math.min(s.shadowLod, s.mesh.lodCount - 1));
+        }
+
+        readonly Dictionary<(Mesh, int), Mesh> lodCopies = new Dictionary<(Mesh, int), Mesh>();
+
+        /// <summary>
+        /// One level of detail of a model, as a mesh of its own (cached). All levels share the model's vertices, so the
+        /// copy lands exactly where the full model does; its triangles are reordered for the GPU's vertex cache.
+        /// Null when the model is not readable (then the model itself is used).
+        /// </summary>
+        Mesh LodCopy(Mesh source, int lod)
+        {
+            if (lodCopies.TryGetValue((source, lod), out var copy) && copy != null) return copy;
+            if (!source.isReadable) return lod == 0 ? source : null;
+            copy = new Mesh { name = source.name + " LOD" + lod, hideFlags = HideFlags.DontSave, indexFormat = source.indexFormat };
+            copy.SetVertices(source.vertices);
+            copy.SetNormals(source.normals);
+            copy.SetTangents(source.tangents);
+            copy.SetUVs(0, source.uv);
+            var triangles = new List<int>();
+            for (int s = 0; s < source.subMeshCount; s++) triangles.AddRange(source.GetIndices(s, lod, true));
+            copy.SetTriangles(triangles, 0);
+            copy.OptimizeIndexBuffers();
+            copy.RecalculateBounds();
+            lodCopies[(source, lod)] = copy;
+            return copy;
+        }
+
+        [Tooltip("Draw each species' simplified model into the shadow maps (see each species' Shadow Lod).")]
+        [SerializeField] bool useShadowLods = true;
+
+        /// <summary>Whether simplified models are used for shadows (e.g. switched off by the benchmark to compare).</summary>
+        public bool UseShadowLods { get => useShadowLods; set => useShadowLods = value; }
 
         // ------------------------------------------------------------------ the enclave's surface
 
@@ -336,6 +455,53 @@ namespace SeaSim.Environment
 
         struct Neighbour { public float3 position; public float radius; }
 
+        /// <summary>
+        /// The surface of the objects the reef grows on (world space), merged into one set of triangles. Objects whose
+        /// model is not readable are skipped with a warning. The arrays are temporary: dispose them after growing.
+        /// </summary>
+        void BuildObjectSurface(out NativeArray<float3> vertices, out NativeArray<float> cavity, out NativeArray<int> indices,
+                                out Surface surface)
+        {
+            var allVertices = new List<float3>();
+            var allIndices = new List<int>();
+            foreach (var filter in growOn)
+            {
+                var mesh = filter != null ? filter.sharedMesh : null;
+                if (mesh == null) continue;
+                if (!mesh.isReadable)
+                {
+                    Debug.LogWarning($"{name}: {filter.name}'s model is not readable, nothing grows on it (enable Read/Write).", filter);
+                    continue;
+                }
+                var toWorld = filter.transform.localToWorldMatrix;
+                int first = allVertices.Count;
+                foreach (var v in mesh.vertices) allVertices.Add(toWorld.MultiplyPoint3x4(v));
+                for (int s = 0; s < mesh.subMeshCount; s++)
+                    foreach (int i in mesh.GetIndices(s, 0, true)) allIndices.Add(first + i);
+            }
+            vertices = new NativeArray<float3>(allVertices.ToArray(), Allocator.TempJob);
+            cavity = new NativeArray<float>(math.max(1, allVertices.Count), Allocator.TempJob);
+            indices = new NativeArray<int>(allIndices.ToArray(), Allocator.TempJob);
+
+            var triangles = new List<int>();
+            var cumulative = new List<float>();
+            float sum = 0f;
+            for (int t = 0; t < allIndices.Count; t += 3)
+            {
+                float3 a = allVertices[allIndices[t]], b = allVertices[allIndices[t + 1]], c = allVertices[allIndices[t + 2]];
+                float area = 0.5f * math.length(math.cross(b - a, c - a));
+                if (area < 1e-6f) continue;
+                sum += area;
+                triangles.Add(t);
+                cumulative.Add(sum);
+            }
+            surface = new Surface
+            {
+                triangles = new NativeArray<int>(triangles.ToArray(), Allocator.TempJob),
+                cumulativeArea = new NativeArray<float>(cumulative.ToArray(), Allocator.TempJob),
+            };
+        }
+
         void Build(FishEnclave e)
         {
             float startTime = Time.realtimeSinceStartup;
@@ -365,6 +531,7 @@ namespace SeaSim.Environment
                     slopeRange = sp.slopeRange,
                     alignToSurface = sp.alignToSurface,
                     spreadOutFromSurface = sp.spreadOutFromSurface,
+                    rockOnly = sp.rockOnly ? 1 : 0,
                     scaleRange = sp.scaleRange,
                     sink = sp.sink,
                     boundsCenter = b.center,
@@ -399,46 +566,122 @@ namespace SeaSim.Environment
             for (int s = 0; s < species.Count; s++) matrices[s] = new List<Matrix4x4>();
             var report = new System.Text.StringBuilder();
 
-            void Grow(ReefKind kind, ReefSurface surfaceKind, Surface surface, float density)
+            BuildObjectSurface(out var objectVertices, out var objectCavity, out var objectIndices, out var objectSurface);
+
+            // Inhabited anemones placed so far, and how many clones each still takes (see ReefKind.AnemoneClone).
+            var homeSpots = new List<float3>();
+            var homeGrid = new Dictionary<int3, List<int>>();
+            var cloneRoom = new List<int>();
+            var cloneRng = new Unity.Mathematics.Random((uint)(seed * 104729 + 5));
+
+            // target >= 0: stop once that many colonies are placed (anemones: exactly one per group of clownfish).
+            int Grow(ReefKind kind, ReefSurface surfaceKind, Surface surface, float density, int target = -1)
             {
-                int count = (int)math.min(density / 100f * surface.Area, MaxCandidatesPerPass);
-                if (count <= 0) return;
+                bool clones = kind == ReefKind.AnemoneClone;
+                int count = target >= 0
+                    ? math.min(target * (clones ? 200 : 40), MaxCandidatesPerPass)
+                    : (int)math.min(density / 100f * surface.Area, MaxCandidatesPerPass);
+                if (surface.Area <= 0f) count = 0;
+                if (count <= 0) return 0;
                 var candidates = new NativeArray<ReefCandidate>(count, Allocator.TempJob);
                 var s = settings;
                 s.kind = (int)kind;
                 s.surface = (int)surfaceKind;
+                bool onObjects = surfaceKind == ReefSurface.Objects;
+                if (onObjects) s.rockIndexCount = 0; // no cavity data on objects
                 new ReefGrowJob
                 {
-                    vertices = surfaceVertices, cavity = surfaceCavity, indices = surfaceIndices,
+                    vertices = onObjects ? objectVertices : surfaceVertices,
+                    cavity = onObjects ? objectCavity : surfaceCavity,
+                    indices = onObjects ? objectIndices : surfaceIndices,
                     cumulativeArea = surface.cumulativeArea, triangles = surface.triangles,
                     species = rules, settings = s, candidates = candidates,
                 }.Schedule(count, 128).Complete();
 
                 int noSpecies = 0, unfavourable = 0, inSwim = 0, cleared = 0, crowded = 0, kept = 0;
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < count && (target < 0 || kept < target); i++)
                 {
                     var c = candidates[i];
                     if (c.species == ReefCandidate.NoSpecies) { noSpecies++; continue; }
                     if (c.species == ReefCandidate.Unfavourable) { unfavourable++; continue; }
                     if (c.species == ReefCandidate.InSwimVolume) { inSwim++; continue; }
-                    if (InsideKeepClear(c.position)) { cleared++; continue; }
-                    // Algae may grow among each other, but not through a coral.
-                    if (Crowded(corals, c.position, kind == ReefKind.Coral ? c.radius : 0.05f)) { crowded++; continue; }
-                    if (kind == ReefKind.Coral) AddNeighbour(corals, c.position, c.radius);
+                    if (!onObjects && InsideKeepClear(c.position)) { cleared++; continue; }
+                    // A clone only grows next to an inhabited anemone that still has room for one.
+                    int home = clones ? NearestHomeWithRoom(c.position) : -1;
+                    if (clones && home < 0) { unfavourable++; continue; }
+                    // Algae may grow among each other, but not through a coral or an anemone.
+                    bool solid = kind != ReefKind.Algae;
+                    if (Crowded(corals, c.position, solid ? c.radius : 0.05f)) { crowded++; continue; }
+                    if (solid) AddNeighbour(corals, c.position, c.radius);
                     matrices[c.species].Add(c.matrix);
                     kept++;
+                    if (clones) cloneRoom[home]--;
+                    if (kind == ReefKind.Anemone)
+                    {
+                        // Each inhabited anemone buds a few clones around itself.
+                        int index = homeSpots.Count;
+                        homeSpots.Add(c.position);
+                        cloneRoom.Add(cloneRng.NextInt(clonesPerAnemone.x, clonesPerAnemone.y + 1));
+                        int3 cell = (int3)math.floor(c.position / clonePatchRadius);
+                        if (!homeGrid.TryGetValue(cell, out var list)) homeGrid[cell] = list = new List<int>();
+                        list.Add(index);
+                    }
                 }
                 candidates.Dispose();
+
+                int NearestHomeWithRoom(float3 p)
+                {
+                    int3 cell = (int3)math.floor(p / clonePatchRadius);
+                    int best = -1;
+                    float bestSq = clonePatchRadius * clonePatchRadius;
+                    for (int x = -1; x <= 1; x++)
+                    for (int y = -1; y <= 1; y++)
+                    for (int z = -1; z <= 1; z++)
+                    {
+                        if (!homeGrid.TryGetValue(cell + new int3(x, y, z), out var list)) continue;
+                        foreach (int h in list)
+                        {
+                            float d = math.distancesq(homeSpots[h], p);
+                            if (d < bestSq && cloneRoom[h] > 0) { bestSq = d; best = h; }
+                        }
+                    }
+                    return best;
+                }
+
                 report.AppendLine($"{kind} on {surfaceKind} ({surface.Area:0} m²): {count} spots, {noSpecies} no species for " +
                                   $"the slope, {unfavourable} unfavourable, {inSwim} in the swimming volume, {cleared} keep-clear, " +
-                                  $"{crowded} crowded, {kept} placed");
+                                  $"{crowded} crowded, {kept} placed" + (target >= 0 ? $" of {target} needed" : ""));
+                return kept;
             }
 
             Grow(ReefKind.Coral, ReefSurface.Floor, floorSurface, floorCoralDensity);
             Grow(ReefKind.Coral, ReefSurface.Walls, wallSurface, wallCoralDensity);
+            // Anemones after the corals (they settle in the gaps) and before the algae (which keep clear of them).
+            int anemonesNeeded = AnemonesNeeded();
+            // On the floor first (closest to the fish), then the walls for those that found no room there.
+            if (anemonesNeeded > 0)
+            {
+                int onFloor = Grow(ReefKind.Anemone, ReefSurface.Floor, floorSurface, 0f, anemonesNeeded);
+                if (onFloor < anemonesNeeded) Grow(ReefKind.Anemone, ReefSurface.Walls, wallSurface, 0f, anemonesNeeded - onFloor);
+                // Then the patch of clones around each of them.
+                int clonesWanted = 0;
+                foreach (int room in cloneRoom) clonesWanted += room;
+                int clonesOnFloor = Grow(ReefKind.AnemoneClone, ReefSurface.Floor, floorSurface, 0f, clonesWanted);
+                if (clonesOnFloor < clonesWanted) Grow(ReefKind.AnemoneClone, ReefSurface.Walls, wallSurface, 0f, clonesWanted - clonesOnFloor);
+            }
+            builtAnemonesNeeded = anemonesNeeded;
             Grow(ReefKind.Algae, ReefSurface.Floor, floorSurface, algaeDensity);
             Grow(ReefKind.Algae, ReefSurface.Walls, wallSurface, algaeDensity * wallAlgaeShare);
+            if (objectSurface.Area > 0f)
+            {
+                Grow(ReefKind.Coral, ReefSurface.Objects, objectSurface, objectCoralDensity);
+                Grow(ReefKind.Algae, ReefSurface.Objects, objectSurface, algaeDensity * wallAlgaeShare);
+            }
             rules.Dispose();
+            objectVertices.Dispose();
+            objectCavity.Dispose();
+            objectIndices.Dispose();
+            objectSurface.Dispose();
 
             for (int s = 0; s < species.Count; s++)
             {
@@ -453,6 +696,21 @@ namespace SeaSim.Environment
                 bounds.Expand(2f * AlgaeSwayMargin);
                 placedBounds.Add(bounds);
             }
+
+            // Homes for the fish that live in anemones: the top of each anemone and its radius.
+            anemones.Clear();
+            for (int s = 0; s < species.Count; s++)
+            {
+                if (species[s].kind != ReefKind.Anemone || meshes[s] == null) continue;
+                var b = meshes[s].bounds;
+                foreach (var m in matrices[s])
+                {
+                    float scale = m.GetColumn(0).magnitude;
+                    var top = m.MultiplyPoint3x4(new Vector3(0f, b.max.y * 0.85f, 0f));
+                    anemones.Add(new Vector4(top.x, top.y, top.z, math.max(b.extents.x, b.extents.z) * scale));
+                }
+            }
+            AnemoneVersion++;
             Report = report.ToString();
             LastBuildMilliseconds = (Time.realtimeSinceStartup - startTime) * 1000f;
         }
@@ -521,16 +779,23 @@ namespace SeaSim.Environment
                 var sp = species[s];
                 var mesh = MeshOf(sp);
                 if (matrices.Length == 0 || mesh == null || sp.material == null) continue;
+                // With a simplified shadow model, the full model is drawn on screen only and the light one in the
+                // shadow maps only, from the same instance matrices.
+                var shadowMesh = sp.castShadows ? ShadowMeshOf(sp) : null;
                 var rp = new RenderParams(sp.material)
                 {
                     camera = camera,
                     worldBounds = placedBounds[s],
-                    shadowCastingMode = sp.castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off,
+                    shadowCastingMode = sp.castShadows && shadowMesh == null ? ShadowCastingMode.On : ShadowCastingMode.Off,
                     receiveShadows = true,
                     layer = gameObject.layer,
                 };
                 for (int first = 0; first < matrices.Length; first += MaxInstancesPerDraw)
                     Graphics.RenderMeshInstanced(rp, mesh, 0, matrices, math.min(MaxInstancesPerDraw, matrices.Length - first), first);
+                if (shadowMesh == null) continue;
+                rp.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                for (int first = 0; first < matrices.Length; first += MaxInstancesPerDraw)
+                    Graphics.RenderMeshInstanced(rp, shadowMesh, 0, matrices, math.min(MaxInstancesPerDraw, matrices.Length - first), first);
             }
         }
     }

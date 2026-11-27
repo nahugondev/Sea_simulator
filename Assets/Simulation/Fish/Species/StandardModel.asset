@@ -57,3 +57,9 @@ MonoBehaviour:
     panicDecayTime: 2.5
     fleeWeight: 3
     cohesionDrop: 0.7
+  home:
+    livesInAnemone: 0
+    groupSize: 3.5
+    homeRange: 6
+    homeWeight: 4
+    schooling: 0.15

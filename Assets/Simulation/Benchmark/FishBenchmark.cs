@@ -136,6 +136,14 @@ namespace SeaSim.Benchmark
                 var f = feature;
                 list.Add(new Variant { name = "no_" + f.name, apply = () => f.SetActive(false), revert = () => f.SetActive(true) });
             }
+            var reef = FindAnyObjectByType<SeaSim.Environment.ReefScatter>();
+            if (reef != null)
+                list.Add(new Variant
+                {
+                    name = "reef_full_shadows",
+                    apply = () => reef.UseShadowLods = false,
+                    revert = () => reef.UseShadowLods = true,
+                });
             foreach (var component in optionalComponents)
             {
                 if (component == null) continue;

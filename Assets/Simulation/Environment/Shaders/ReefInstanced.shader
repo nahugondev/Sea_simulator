@@ -21,6 +21,14 @@ Shader "SeaSim/ReefInstanced"
         _TipBlend ("Tip Blend", Range(0, 1)) = 0
         _ColorVariation ("Colour Variation", Range(0, 1)) = 0.5
         _Translucency ("Translucency (light through thin blades)", Range(0, 1)) = 0
+
+        [Header(Rare colour forms)]
+        _RareColorA ("Rare Form A Colour", Color) = (0.95, 0.35, 0.45, 1)
+        _RareChanceA ("Rare Form A Share", Range(0, 1)) = 0
+        _RareColorB ("Rare Form B Colour", Color) = (0.45, 0.95, 0.35, 1)
+        _RareChanceB ("Rare Form B Share", Range(0, 1)) = 0
+        _RareGlowB ("Rare Form B Glow (fluorescence)", Range(0, 1)) = 0
+        _ColorPatchSize ("Same Colour Within (m, 0 = each colony its own)", Float) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
 
         [Header(Swaying in the current)]
@@ -46,6 +54,12 @@ Shader "SeaSim/ReefInstanced"
             half _TipBlend;
             half _ColorVariation;
             half _Translucency;
+            half4 _RareColorA;
+            half4 _RareColorB;
+            half _RareChanceA;
+            half _RareChanceB;
+            half _RareGlowB;
+            float _ColorPatchSize;
             float _SwayHeight;
             float _SwayStrength;
             float _SwaySpeed;
@@ -61,14 +75,28 @@ Shader "SeaSim/ReefInstanced"
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
 
-        // Four fixed random values (0..1) for this instance, from where it stands (stable whatever the draw order).
-        float4 InstanceRandom()
+        // Four fixed random values (0..1) from a position (rounded, so stable whatever the draw order).
+        float4 RandomAt(float3 key)
         {
-            uint3 p = asuint(round(UNITY_MATRIX_M._m03_m13_m23 * 100.0));
+            uint3 p = asuint(round(key));
             uint4 h = uint4(p.x, p.y, p.z, p.x ^ p.z) * 747796405u + uint4(2891336453u, 1181783497u, 2654435761u, 374761393u);
             h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
             h = (h >> 22u) ^ h;
             return float4(h & 0xFFFFFFu) / 16777216.0;
+        }
+
+        // Random values for this instance, from where it stands.
+        float4 InstanceRandom()
+        {
+            return RandomAt(UNITY_MATRIX_M._m03_m13_m23 * 100.0);
+        }
+
+        // Random values for this instance's colour: shared by all colonies within the same patch of ground when
+        // _ColorPatchSize > 0 (clones of one anemone are identical, so a whole patch has one colour).
+        float4 ColorRandom()
+        {
+            float3 p = UNITY_MATRIX_M._m03_m13_m23;
+            return _ColorPatchSize > 0.0 ? RandomAt(floor(p / _ColorPatchSize) + 0.5) : InstanceRandom();
         }
 
         // 0 at the base, 1 at the height of full bend.
@@ -150,7 +178,7 @@ Shader "SeaSim/ReefInstanced"
                 o.tangentWS = float4(n.tangentWS, v.tangentOS.w * GetOddNegativeScale());
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 o.height = SwayWeight(v.positionOS.xyz);
-                o.random = InstanceRandom();
+                o.random = ColorRandom();
                 return o;
             }
 
@@ -167,6 +195,17 @@ Shader "SeaSim/ReefInstanced"
 
                 half3 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _BaseColor.rgb;
                 albedo = lerp(albedo, albedo * _TipColor.rgb, _TipBlend * i.height);
+
+                // Rare colour forms (e.g. the rose and the fluorescent green bubble-tip anemones): a share of the
+                // colonies get their colour replaced by another one, keeping the texture's shading and its pale marks.
+                half rare = frac(i.random.w * 13.7 + i.random.x * 5.3);
+                half formA = step(rare, _RareChanceA);
+                half formB = step(1.0 - _RareChanceB, rare) * (1.0 - formA);
+                half lumBase = dot(albedo, half3(0.299, 0.587, 0.114));
+                half pale = saturate((lumBase - 0.7) * 4.0);                    // white rings stay white
+                half3 rareColor = formA * _RareColorA.rgb + formB * _RareColorB.rgb;
+                albedo = lerp(albedo, lumBase * 1.8 * rareColor, (formA + formB) * (1.0 - pale));
+                half3 glow = formB * _RareGlowB * _RareColorB.rgb * lumBase * (1.0 - pale);
                 // This colony's own colour: brightness, saturation and hue shifted a little.
                 float4 c = i.random * 2.0 - 1.0;
                 half k = _ColorVariation;
@@ -201,6 +240,8 @@ Shader "SeaSim/ReefInstanced"
                 // Caustics: extra sunlight focused by the surface waves, only where the sun reaches.
                 half sunFacing = saturate(dot(n, sun.direction)) + back;
                 color += albedo * sun.color * (sunFacing * sun.shadowAttenuation * occlusion) * Caustics(i.positionWS, sun.direction);
+                // Fluorescent forms re-emit some of the blue light around them as their own colour.
+                color += glow;
                 return half4(color, 1);
             }
             ENDHLSL

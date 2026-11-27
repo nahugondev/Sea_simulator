@@ -37,9 +37,21 @@ namespace SeaSim.Fish
         public SwimSettings swimming = SwimSettings.Default;
         public BoidSettings schooling = BoidSettings.Default;
         public EscapeSettings escape = EscapeSettings.Default;
+        public HomeSettings home = HomeSettings.Default;
 
         /// <summary>The behaviour settings, packed for the simulation jobs.</summary>
-        public SpeciesData ToData() => new SpeciesData { boids = schooling, swim = swimming, escape = escape };
+        public SpeciesData ToData() => new SpeciesData
+        {
+            boids = schooling, swim = swimming, escape = escape, home = home,
+            livesInAnemone = home.livesInAnemone ? 1 : 0,
+        };
+
+        /// <summary>
+        /// Number of anemones a school of <paramref name="fishCount"/> of this species needs: one per group. The reef
+        /// places that many, and the simulation spreads the school over them in the same number of groups.
+        /// </summary>
+        public int AnemoneGroups(int fishCount)
+            => !home.livesInAnemone || fishCount <= 0 ? 0 : Mathf.Max(1, Mathf.CeilToInt(fishCount / Mathf.Max(1f, home.groupSize)));
     }
 
     /// <summary>Per-species settings as read by the jobs (one entry per species, indexed by each fish's species index).</summary>
@@ -48,6 +60,36 @@ namespace SeaSim.Fish
         public BoidSettings boids;
         public SwimSettings swim;
         public EscapeSettings escape;
+        public HomeSettings home;
+        public int livesInAnemone; // home.livesInAnemone as an int (read in Burst jobs)
+    }
+
+    /// <summary>
+    /// Fish that live in a sea anemone instead of schooling, like clownfish: each small group (a breeding pair and a
+    /// few young) keeps to its own anemone, swims around it, and hides in its tentacles when a predator comes.
+    /// </summary>
+    [System.Serializable]
+    public struct HomeSettings
+    {
+        [Tooltip("Lives in a sea anemone (like clownfish) instead of schooling. The reef grows one anemone per group.")]
+        public bool livesInAnemone;
+        [Tooltip("Average number of fish sharing one anemone (in the wild: a breeding pair and a few young, 2 to 6).")]
+        [Range(1f, 8f)] public float groupSize;
+        [Tooltip("How far from its anemone a fish ventures (BL).")]
+        [Min(1f)] public float homeRange;
+        [Tooltip("How strongly a fish is drawn back once beyond its range, and drawn into the tentacles when alarmed.")]
+        [Min(0f)] public float homeWeight;
+        [Tooltip("How much a fish still follows its group mates (0 = not at all, 1 = like a schooling fish).")]
+        [Range(0f, 1f)] public float schooling;
+
+        public static HomeSettings Default => new HomeSettings
+        {
+            livesInAnemone = false,
+            groupSize = 3.5f,
+            homeRange = 6f,
+            homeWeight = 4f,
+            schooling = 0.15f,
+        };
     }
 
     /// <summary>How an individual fish moves. Speeds in body lengths per second (BL/s).</summary>

@@ -101,6 +101,8 @@ namespace SeaSim.Fish
         NativeArray<int> fishSpecies;
         NativeArray<byte> beating;
         NativeArray<float4> swimStates;
+        // Home of the fish that live in anemones: xyz = top of its anemone, w = how far it ventures (0 = no home).
+        NativeArray<float4> homes;
         NativeArray<Matrix4x4> matrices;
         // Sorted spatial grid (see GridLayout): fish sorted by cell, with contiguous copies of their data.
         NativeArray<int> fishCell, order, cellStart, cellCursor;
@@ -185,6 +187,8 @@ namespace SeaSim.Fish
         internal NativeArray<float>.ReadOnly GetPanic(int start, int count) => Slice(panic, start, count);
         internal NativeArray<float>.ReadOnly GetLight(int start, int count) => Slice(light, start, count);
         internal NativeArray<float>.ReadOnly GetLengths(int start, int count) => Slice(scales, start, count);
+        /// <summary>Homes of the fish living in anemones (xyz = top of the anemone, w = range; 0 = no home).</summary>
+        internal NativeArray<float4>.ReadOnly GetHomes(int start, int count) => Slice(homes, start, count);
 
         NativeArray<T>.ReadOnly Slice<T>(NativeArray<T> array, int start, int count) where T : unmanaged
         {
@@ -226,6 +230,7 @@ namespace SeaSim.Fish
             foreach (var school in schools) if (school.NeedsRebuild) dirty = true;
             if (dirty) Rebuild(swimVolume);
             if (fishCount == 0) return;
+            AssignHomes();
 
             scheduleTime = Time.realtimeSinceStartupAsDouble;
             float dt = math.min(Time.deltaTime, 1f / 30f);
@@ -241,6 +246,8 @@ namespace SeaSim.Fish
                 reach = math.max(reach, maxLength * (1f + 2f * sp.schooling.bodyRadius * math.max(1f, sp.schooling.bodyHeightRatio) + sp.schooling.personalSpace));
             }
             drawBounds = new Bounds(swimVolume.center, swimVolume.size + Vector3.one * 2f);
+            // Fish living in anemones may be outside the volume, around their homes: draw them there too.
+            if (homeBounds.size != Vector3.zero) drawBounds.Encapsulate(homeBounds);
             var schoolLightData = new SchoolLightData
             {
                 sunDirection = SunDirection(),
@@ -298,6 +305,7 @@ namespace SeaSim.Fish
                 sortedLight = sortedLight,
                 cruiseSpeeds = cruiseSpeeds,
                 temperament = temperament,
+                homes = homes,
                 species = speciesData,
                 volume = volumeData,
                 predators = predators,
@@ -328,6 +336,7 @@ namespace SeaSim.Fish
                 light = newLight,
                 temperament = temperament,
                 fishSpecies = fishSpecies,
+                homes = homes,
                 volume = volumeData,
                 species = speciesData,
                 matrices = matrices,
@@ -429,6 +438,8 @@ namespace SeaSim.Fish
             fishSpecies = new NativeArray<int>(n, Allocator.Persistent);
             beating = new NativeArray<byte>(n, Allocator.Persistent);
             swimStates = new NativeArray<float4>(n, Allocator.Persistent);
+            homes = new NativeArray<float4>(n, Allocator.Persistent);
+            homesVersion = -1; // freshly spawned: the fish that live in anemones are placed at theirs (AssignHomes)
             matrices = new NativeArray<Matrix4x4>(n, Allocator.Persistent);
             fishCell = new NativeArray<int>(n, Allocator.Persistent);
             order = new NativeArray<int>(n, Allocator.Persistent);
@@ -461,6 +472,60 @@ namespace SeaSim.Fish
                 }
                 schoolBatchProperties.Add(properties);
                 start += count;
+            }
+        }
+
+        int homesVersion = -1;
+        SeaSim.Environment.ReefScatter reef;
+        Bounds homeBounds; // every home and its range (empty when no fish lives in an anemone)
+
+        /// <summary>
+        /// Gives each fish that lives in an anemone its home: the school is split into as many groups as
+        /// <see cref="FishSpecies.AnemoneGroups"/> says (the reef grows exactly that many anemones), each group gets
+        /// the next anemone, and each fish's range is a few body lengths around it (never less than the anemone itself).
+        /// Redone whenever the reef regrows its anemones; right after a (re)spawn the fish are placed at their homes.
+        /// </summary>
+        void AssignHomes()
+        {
+            bool anyHomed = false;
+            foreach (var sp in speciesList) anyHomed |= sp.home.livesInAnemone;
+            if (!anyHomed) return;
+            if (reef == null) reef = FindAnyObjectByType<SeaSim.Environment.ReefScatter>();
+            if (reef == null) return;
+            reef.EnsureBuilt();
+            if (reef.AnemoneVersion == homesVersion) return;
+            bool placeAtHome = homesVersion == -1;
+            homesVersion = reef.AnemoneVersion;
+
+            var anemones = reef.Anemones;
+            int nextAnemone = 0;
+            homeBounds = new Bounds();
+            bool firstHome = true;
+            foreach (var school in schools)
+            {
+                var sp = school.Species;
+                int count = school.FishCount;
+                int groups = sp.AnemoneGroups(count);
+                var rng = new Unity.Mathematics.Random((school.Seed == 0 ? 1u : school.Seed) * 7907u + 11u);
+                for (int k = 0; k < count; k++)
+                {
+                    int i = school.StartIndex + k;
+                    if (groups == 0 || anemones.Count == 0) { homes[i] = float4.zero; continue; }
+                    // Fish k of the school belongs to group k * groups / count: groups of (almost) equal size.
+                    int group = (int)((long)k * groups / count);
+                    Vector4 anemone = anemones[(nextAnemone + group) % anemones.Count];
+                    float range = math.max(sp.home.homeRange * scales[i], anemone.w * 1.3f);
+                    var top = new float3(anemone.x, anemone.y, anemone.z);
+                    homes[i] = new float4(top, range);
+                    var reach = new Bounds(top, Vector3.one * (2f * range + 2f * scales[i]));
+                    if (firstHome) { homeBounds = reach; firstHome = false; } else homeBounds.Encapsulate(reach);
+                    if (!placeAtHome) continue;
+                    var offset = rng.NextFloat3Direction() * rng.NextFloat(0.2f, 0.7f) * range;
+                    offset.y = math.abs(offset.y) * 0.5f;
+                    positions[i] = top + offset;
+                    velocities[i] = math.normalizesafe(new float3(-offset.z, 0f, offset.x), new float3(1f, 0f, 0f)) * cruiseSpeeds[i];
+                }
+                nextAnemone += groups;
             }
         }
 
@@ -528,6 +593,7 @@ namespace SeaSim.Fish
             if (fishSpecies.IsCreated) fishSpecies.Dispose();
             if (beating.IsCreated) beating.Dispose();
             if (swimStates.IsCreated) swimStates.Dispose();
+            if (homes.IsCreated) homes.Dispose();
             if (matrices.IsCreated) matrices.Dispose();
             if (fishCell.IsCreated) fishCell.Dispose();
             if (order.IsCreated) order.Dispose();

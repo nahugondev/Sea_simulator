@@ -34,6 +34,7 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - Calcul en parallèle avec le **C# Job System** et **Burst**, avec une grille spatiale triée pour trouver les voisins rapidement
 - Affichage de tous les poissons en quelques appels grâce au **GPU instancing**
 - Nage animée directement dans le shader, pilotée par la simulation
+- **Poissons-clowns et anémones** : les poissons-clowns ne nagent pas en bancs. Chaque petit groupe (un couple et quelques jeunes, 3 à 4 poissons) vit autour de sa propre anémone, s'y promène sans s'en éloigner, et plonge dans ses tentacules quand le requin approche au lieu de fuir au large. Le récif fait pousser exactement une anémone par groupe, sur la roche (rochers, pied des falaises, corniches), comme l'anémone à bulles (*Entacmaea quadricolor*) qui ancre son pied dans les crevasses. Le modèle est construit par script dans Blender (`Tools/Blender/build_anemone.py`) : 80 tentacules renflés en bulle, avec l'anneau blanc et la pointe rose de l'espèce ; elles ondulent dans le courant
 - **Tailles réalistes** : chaque espèce a la longueur typique d'un adulte de l'espèce reconnue sur son modèle (de 7 cm pour une demoiselle à 30 cm pour un chirurgien voilier), et le requin celle d'un requin de récif (1,6 m). Les poissons repèrent le requin à quelques mètres, quelle que soit leur taille
 - Vrais modèles 3D texturés : l'ondulation de la nage est appliquée par le shader, et chaque modèle est réorienté et mis à l'échelle automatiquement
 - **Ombres légères** : les ombres des poissons sont calculées avec une version simplifiée de chaque modèle (environ 3,5 fois moins de triangles, générée par Unity), et les bords des ombres sont adoucis. Avec 20 000 poissons, une image prend environ 3,7 ms au GPU au lieu de 5 ms (RTX 5070 Ti, 1080p)
@@ -48,13 +49,16 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - Sol de sable en dunes douces, avec des rochers posés dessus
 - Textures réelles projetées sur les trois axes (triplanaire) avec l'éclairage PBR d'URP ; une seconde lecture de la texture à une autre échelle casse la répétition du motif
 - Tous les réglages (taille, relief, contour, plateau) se font dans l'Inspector de l'objet `Enclave`
+- Génération en parallèle (**C# Job System** + **Burst**) : environ 50 ms pour les 350 000 sommets de l'enclave, au lieu de 5 s, donc les réglages se voient presque instantanément
 
 ## Récif
 
 - **Coraux et algues placés par le code**, au hasard mais selon des règles de croissance simples : massifs de coraux, prairies d'herbiers entre eux, préférence pour la lumière et la roche exposée plutôt que les creux
 - Chaque espèce pousse là où elle vit en vrai : coraux tables sur les surfaces plates, gorgones sur les parois, herbiers sur le sable
 - **Curseurs de densité** (coraux au sol, coraux sur les parois, algues) dans l'Inspector de l'objet `Reef`, avec un aperçu en direct
-- Rien ne pousse dans la zone de nage ni dans l'épave ; une même graine redonne toujours le même récif
+- Rien ne pousse dans la zone de nage ; une même graine redonne toujours le même récif
+- **L'épave est colonisée** : coraux et éponges poussent sur sa coque, son pont et dans ses brèches (liste d'objets colonisables et curseur de densité dédiés)
+- **Ombres légères** : comme pour les poissons, les coraux massifs (cerveau, table, éponges) projettent l'ombre d'une version simplifiée de leur modèle ; les formes fines (branches, gorgones) gardent leur modèle complet pour ne pas perdre leur silhouette
 - Placement calculé en parallèle (**C# Job System** + **Burst**) : environ 25 ms pour des milliers de colonies
 - Herbiers et algues générés par le code ; ils ondulent dans le courant, comme les gorgones
 - Affichage en **GPU instancing**, avec les mêmes caustiques que le reste du décor ; le récif coûte environ 1,3 ms par image

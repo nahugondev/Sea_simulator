@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace SeaSim.Environment
 {
-    /// <summary>Shapes of algae built in code (no imported model).</summary>
-    public enum AlgaeShape
+    /// <summary>Reef life built in code (no imported model).</summary>
+    public enum GeneratedShape
     {
         /// <summary>Use the species' own mesh.</summary>
         None,
@@ -17,17 +17,18 @@ namespace SeaSim.Environment
 
     /// <summary>
     /// Algae meshes generated in code. Every shape stands on its base at the origin and grows along +Y, like the
-    /// coral models, so the reef shader bends it from the base (object-space height drives the swaying).
-    /// Blades are single, two-sided strips (the shader draws both faces); UV.y runs from 0 at the base to 1 at the tip.
+    /// coral models, so the reef shader bends it from the base (object-space height drives the swaying). Blades are
+    /// single, two-sided strips (the shader draws both faces); UV.y runs from 0 at the base to 1 at the tip. (The
+    /// host anemones are modelled in Blender: Tools/Blender/build_anemone.py.)
     /// </summary>
-    public static class AlgaeMeshBuilder
+    public static class ReefMeshBuilder
     {
-        public static Mesh Build(AlgaeShape shape, int seed = 1)
+        public static Mesh Build(GeneratedShape shape, int seed = 1)
         {
             switch (shape)
             {
-                case AlgaeShape.SeagrassTuft: return Blades("Seagrass tuft", seed, count: 11, height: 0.4f, width: 0.014f, spread: 0.06f, lean: 0.35f, ruffle: 0f, segments: 5);
-                case AlgaeShape.RibbonAlgae: return Blades("Ribbon algae", seed, count: 6, height: 0.55f, width: 0.06f, spread: 0.08f, lean: 0.5f, ruffle: 0.25f, segments: 7);
+                case GeneratedShape.SeagrassTuft: return Blades("Seagrass tuft", seed, count: 11, height: 0.4f, width: 0.014f, spread: 0.06f, lean: 0.35f, ruffle: 0f, segments: 5);
+                case GeneratedShape.RibbonAlgae: return Blades("Ribbon algae", seed, count: 6, height: 0.55f, width: 0.06f, spread: 0.08f, lean: 0.5f, ruffle: 0.25f, segments: 7);
                 default: return null;
             }
         }

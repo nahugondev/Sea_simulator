@@ -34,12 +34,12 @@ namespace SeaSim.Tests
             so.FindProperty("enclave").objectReferenceValue = enclave;
             var list = so.FindProperty("species");
             list.arraySize = 2;
-            SetSpecies(list.GetArrayElementAtIndex(0), ReefKind.Coral, coralMesh, AlgaeShape.None);
-            SetSpecies(list.GetArrayElementAtIndex(1), ReefKind.Algae, null, AlgaeShape.SeagrassTuft);
+            SetSpecies(list.GetArrayElementAtIndex(0), ReefKind.Coral, coralMesh, GeneratedShape.None);
+            SetSpecies(list.GetArrayElementAtIndex(1), ReefKind.Algae, null, GeneratedShape.SeagrassTuft);
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        void SetSpecies(SerializedProperty e, ReefKind kind, Mesh mesh, AlgaeShape shape)
+        void SetSpecies(SerializedProperty e, ReefKind kind, Mesh mesh, GeneratedShape shape)
         {
             e.FindPropertyRelative("kind").enumValueIndex = (int)kind;
             e.FindPropertyRelative("mesh").objectReferenceValue = mesh;
@@ -99,6 +99,49 @@ namespace SeaSim.Tests
             reef.BuildNow();
             Assert.AreEqual(0, reef.CountOf(ReefKind.Coral));
             Assert.Greater(reef.CountOf(ReefKind.Algae), 0, "algae have their own density");
+        }
+
+        [Test]
+        public void Reef_GrowsOnObjects()
+        {
+            // A flat slab lying on the sand, below the swimming volume.
+            var slab = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                float bottom = enclave.SwimVolume.min.y;
+                slab.transform.position = new Vector3(0f, bottom - 1.5f, 0f);
+                slab.transform.localScale = new Vector3(10f, 0.5f, 10f);
+                var so = new SerializedObject(reef);
+                so.FindProperty("floorCoralDensity").floatValue = 0f;
+                so.FindProperty("wallCoralDensity").floatValue = 0f;
+                so.FindProperty("objectCoralDensity").floatValue = 100f;
+                var grow = so.FindProperty("growOn");
+                grow.arraySize = 1;
+                grow.GetArrayElementAtIndex(0).objectReferenceValue = slab.GetComponent<MeshFilter>();
+                so.FindProperty("species").GetArrayElementAtIndex(0).FindPropertyRelative("surfaces").intValue = (int)ReefSurface.Objects;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                reef.BuildNow();
+                Assert.Greater(reef.CountOf(ReefKind.Coral), 10, reef.Report);
+                foreach (var matrix in reef.Placed[0])
+                {
+                    var p = matrix.MultiplyPoint3x4(Vector3.zero);
+                    Assert.Less(Mathf.Abs(p.x), 5.5f, "corals grow on the slab only");
+                    Assert.Less(Mathf.Abs(p.z), 5.5f, "corals grow on the slab only");
+                }
+            }
+            finally { Object.DestroyImmediate(slab); }
+        }
+
+        [Test]
+        public void Enclave_RockNeverEntersTheSwimmingVolume()
+        {
+            var swim = enclave.SwimVolume;
+            var vertices = enclave.Mesh.vertices;
+            Assume.That(vertices.Length, Is.GreaterThan(1000));
+            int inside = 0;
+            foreach (var v in vertices)
+                if (swim.Contains(enclaveObject.transform.TransformPoint(v))) inside++;
+            Assert.AreEqual(0, inside, "enclave vertices inside the swimming volume");
         }
 
         [Test]
