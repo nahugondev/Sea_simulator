@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -154,331 +156,139 @@ namespace SeaSim.Environment
             if (dirty) Rebuild();
         }
 
+        /// <summary>The Inspector settings, packed for the Burst jobs that build the mesh.</summary>
+        EnclaveShape Shape => new EnclaveShape
+        {
+            swimSize = swimSize,
+            wallMargin = wallMargin, cornerRadius = cornerRadius, resolution = resolution,
+            outlineIrregularity = outlineIrregularity, outlineScale = outlineScale,
+            heightAbove = heightAbove, crestVariation = crestVariation, crestScale = crestScale, crestDetail = crestDetail,
+            saddles = saddles, peaks = peaks, peakHeight = peakHeight, minCrestAbove = minCrestAbove, maxHeightAbove = maxHeightAbove,
+            ledgeCount = ledgeCount, ledgeDepth = ledgeDepth, ledgeCoverage = ledgeCoverage,
+            shoulderRadius = shoulderRadius, plateauWidth = plateauWidth, plateauRelief = plateauRelief, plateauDrop = plateauDrop,
+            outwardRelief = outwardRelief, inwardRelief = inwardRelief, massSize = massSize, overhang = overhang,
+            seed = seed,
+            pocketSize = pocketSize, pocketDepth = pocketDepth, pocketCoverage = pocketCoverage, notchDepth = notchDepth,
+            floorDepth = floorDepth, floorRelief = floorRelief,
+        };
+
+        /// <summary>Time the last rebuild took (ms).</summary>
+        public float LastBuildMilliseconds { get; private set; }
+
+        /// <summary>
+        /// Builds the whole mesh. The cliffs and the sand (hundreds of thousands of vertices, several noise lookups
+        /// each) are computed in parallel Burst jobs, one cliff column or sand row per work item; the few boulders are
+        /// built on the main thread.
+        /// </summary>
         void Rebuild()
         {
+            float startTime = Time.realtimeSinceStartup;
             dirty = false;
             if (mesh == null)
             {
                 mesh = new Mesh { name = "Enclave", hideFlags = HideFlags.DontSave, indexFormat = IndexFormat.UInt32 };
                 GetComponent<MeshFilter>().sharedMesh = mesh;
             }
+            var shape = Shape;
 
-            var vertices = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var rock = new List<int>();
-            var sand = new List<int>();
-            BuildCliffs(vertices, uvs, rock);
-            BuildBoulders(vertices, uvs, rock);
-            BuildFloor(vertices, uvs, sand);
+            // ---- cliffs: the outline, then each column's cross-section
+            shape.BaseOutline(out float hx, out float hz, out float r);
+            float perimeter = 2f * (2f * hx - 2f * r) + 2f * (2f * hz - 2f * r) + 2f * math.PI * r;
+            float yBottom = shape.FloorY - 2f;   // below the sand, so no gap shows
+            float swimTop = swimSize.y * 0.5f;
+            // The outline runs further out than the rounded rectangle, so the perimeter is longer: sample it more.
+            int columns = math.max(8, (int)math.ceil(perimeter * (1f + outlineIrregularity / math.min(hx, hz)) / resolution));
+            var basePoints = new NativeArray<float2>(columns + 1, Allocator.TempJob);
+            var outwards = new NativeArray<float2>(columns + 1, Allocator.TempJob);
+            for (int c = 0; c <= columns; c++)
+            {
+                // The last column closes the loop exactly on the first one.
+                EnclaveShape.PathPoint(c == columns ? 0f : perimeter * c / columns, hx, hz, r, out float2 basePoint, out float2 outward);
+                // Bays and headlands: the base line only moves outward, never toward the swimming volume.
+                basePoints[c] = basePoint + outward * shape.Wander(basePoint) * outlineIrregularity;
+                outwards[c] = outward;
+            }
+
+            // Every column has the same number of rows (the mesh is a grid), spread evenly along its own profile; the
+            // longest profile sets that number.
+            var lengths = new NativeArray<float>(columns + 1, Allocator.TempJob);
+            new CliffLengthJob { shape = shape, basePoints = basePoints, yBottom = yBottom, swimTop = swimTop, lengths = lengths }
+                .Schedule(columns + 1, 8).Complete();
+            float longest = 0f;
+            foreach (float length in lengths) longest = math.max(longest, length);
+            lengths.Dispose();
+            int rows = math.max(2, (int)math.ceil(longest / resolution));
+            int cliffVertices = (columns + 1) * (rows + 1);
+
+            // ---- boulders (main thread: a few dozen small stones)
+            var boulderVertices = new List<Vector3>();
+            var boulderUVs = new List<Vector2>();
+            var boulderTriangles = new List<int>();
+            BuildBoulders(shape, boulderVertices, boulderUVs, boulderTriangles);
+
+            // ---- sand grid
+            shape.FloorExtents(out float fx, out float fz);
+            int nx = math.max(2, (int)math.ceil(2f * fx / resolution));
+            int nz = math.max(2, (int)math.ceil(2f * fz / resolution));
+            int sandVertices = (nx + 1) * (nz + 1);
+
+            // Layout: cliff vertices, boulder vertices, sand vertices.
+            int boulderStart = cliffVertices, sandStart = cliffVertices + boulderVertices.Count;
+            var vertices = new NativeArray<float3>(sandStart + sandVertices, Allocator.TempJob);
+            var uvs = new NativeArray<float2>(vertices.Length, Allocator.TempJob);
+            int cliffIndexCount = columns * rows * 6;
+            var rock = new NativeArray<int>(cliffIndexCount + boulderTriangles.Count, Allocator.TempJob);
+            var sand = new NativeArray<int>(nx * nz * 6, Allocator.TempJob);
+
+            var cliffs = new CliffVertexJob
+            {
+                shape = shape, basePoints = basePoints, outwards = outwards, yBottom = yBottom, swimTop = swimTop, rows = rows,
+                vertices = vertices, uvs = uvs,
+            }.Schedule(columns + 1, 4);
+            // The sand gets arrays of its own (two jobs may not write to the same array), copied in afterwards.
+            var sandVertexData = new NativeArray<float3>(sandVertices, Allocator.TempJob);
+            var sandUVData = new NativeArray<float2>(sandVertices, Allocator.TempJob);
+            var floor = new FloorVertexJob
+            {
+                shape = shape, nx = nx, nz = nz, hx = fx, hz = fz, vertices = sandVertexData, uvs = sandUVData,
+            }.Schedule(nz + 1, 16);
+            // Winding chosen so the cliff faces look inward, toward the fish, and the sand faces up.
+            var cliffIndices = new GridIndexJob
+            {
+                firstVertex = 0, stride = rows + 1, cellsPerLine = rows, indices = rock.GetSubArray(0, cliffIndexCount),
+            }.Schedule(columns, 32);
+            var sandIndices = new GridIndexJob { firstVertex = sandStart, stride = nx + 1, cellsPerLine = nx, indices = sand }
+                .Schedule(nz, 32);
+            JobHandle.CombineDependencies(JobHandle.CombineDependencies(cliffs, floor), cliffIndices, sandIndices).Complete();
+            NativeArray<float3>.Copy(sandVertexData, 0, vertices, sandStart, sandVertices);
+            NativeArray<float2>.Copy(sandUVData, 0, uvs, sandStart, sandVertices);
+            sandVertexData.Dispose();
+            sandUVData.Dispose();
+
+            for (int i = 0; i < boulderVertices.Count; i++)
+            {
+                vertices[boulderStart + i] = boulderVertices[i];
+                uvs[boulderStart + i] = boulderUVs[i];
+            }
+            for (int i = 0; i < boulderTriangles.Count; i++) rock[cliffIndexCount + i] = boulderStart + boulderTriangles[i];
 
             mesh.Clear();
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uvs);
             mesh.subMeshCount = 2;
-            mesh.SetTriangles(rock, 0);
-            mesh.SetTriangles(sand, 1);
+            mesh.SetIndices(rock, MeshTopology.Triangles, 0);
+            mesh.SetIndices(sand, MeshTopology.Triangles, 1);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
+
+            basePoints.Dispose();
+            outwards.Dispose();
+            vertices.Dispose();
+            uvs.Dispose();
+            rock.Dispose();
+            sand.Dispose();
             Version++;
-        }
-
-        // ---------------------------------------------------------------- cliffs
-
-        void BuildCliffs(List<Vector3> vertices, List<Vector2> uvs, List<int> triangles)
-        {
-            BaseOutline(out float hx, out float hz, out float r);
-            float perimeter = 2f * (2f * hx - 2f * r) + 2f * (2f * hz - 2f * r) + 2f * math.PI * r;
-
-            float yBottom = FloorY - 2f;   // below the sand, so no gap shows
-            float swimTop = swimSize.y * 0.5f;
-
-            // Each column follows its own profile (see ColumnProfile): up the cliff face, with ledges, to a crest whose
-            // height varies along the outline, over a rounded shoulder, then a plateau dropping away from the fish.
-            // Every column has the same number of rows (the mesh is a grid), spread evenly along its own profile.
-            // The outline runs further out than the rounded rectangle, so the perimeter is longer: sample it more.
-            int columns = math.max(8, (int)math.ceil(perimeter * (1f + outlineIrregularity / math.min(hx, hz)) / resolution));
-            var basePoints = new float2[columns + 1];
-            var outwards = new float2[columns + 1];
-            var profile = new List<float4>();
-            float longest = 0f;
-            for (int c = 0; c <= columns; c++)
-            {
-                PathPoint(perimeter * c / columns, hx, hz, r, out float2 basePoint, out float2 outward);
-                // Bays and headlands: the base line only moves outward, never toward the swimming volume.
-                if (c == columns) PathPoint(0f, hx, hz, r, out basePoint, out outward); // close the loop exactly
-                float2 o = basePoint / outlineScale + seed * 3.7f;
-                float wander = 0.5f + 0.5f * (noise.snoise(o) * 0.7f + noise.snoise(o * 2.3f + 11f) * 0.3f);
-                basePoints[c] = basePoint + outward * wander * outlineIrregularity;
-                outwards[c] = outward;
-                longest = math.max(longest, ColumnProfile(basePoints[c], yBottom, swimTop, profile, out _, out _));
-            }
-            int rows = math.max(2, (int)math.ceil(longest / resolution));
-            int start = vertices.Count;
-
-            for (int c = 0; c <= columns; c++)
-            {
-                float2 basePoint = basePoints[c], outward = outwards[c];
-                float length = ColumnProfile(basePoint, yBottom, swimTop, profile, out _, out float smoothTop);
-                int segment = 0;
-                for (int row = 0; row <= rows; row++)
-                {
-                    // Walk along the profile polyline (x = outward offset, y = height, z = arc length, w = face weight).
-                    float s = length * row / rows;
-                    while (segment < profile.Count - 2 && profile[segment + 1].z < s) segment++;
-                    float4 a = profile[segment], b = profile[segment + 1];
-                    float4 q = math.lerp(a, b, math.saturate((s - a.z) / math.max(b.z - a.z, 1e-5f)));
-                    float outwardOffset = q.x, y = q.y, faceWeight = q.w;
-
-                    float3 p = new float3(basePoint.x, y, basePoint.y) + new float3(outward.x, 0f, outward.y) * outwardOffset;
-                    // Cliff relief pushes sideways on the face and fades out over the shoulder; the plateau gets
-                    // gentle vertical swells instead.
-                    float carve = CliffDisplacement(p, yBottom, smoothTop, out float cavity);
-                    p.xz -= outward * carve * faceWeight;
-                    float swell = noise.snoise(p.xz * 0.08f + seed * 5.3f) * 0.7f + noise.snoise(p.xz * 0.25f + 3f) * 0.3f;
-                    p.y += swell * plateauRelief * (1f - faceWeight);
-                    vertices.Add(p);
-                    uvs.Add(new Vector2(cavity * faceWeight, 0f));
-                }
-            }
-
-            int stride = rows + 1;
-            for (int c = 0; c < columns; c++)
-            for (int row = 0; row < rows; row++)
-            {
-                int a = start + c * stride + row, b = a + stride;
-                // Winding chosen so the faces look inward, toward the fish (Unity front faces are clockwise).
-                triangles.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
-            }
-        }
-
-        /// <summary>
-        /// Height of the cliff face above the swimming volume at a point of the outline (m). Natural cliffs do not
-        /// have a level top: long high and low stretches, small bumps, saddles sagging down to the lowest crest and a
-        /// few spires. All of it comes from noise sampled at the point, so the crest is continuous around the loop.
-        /// </summary>
-        float CrestHeight(float2 p) => CrestHeight(p, out _);
-
-        /// <param name="smooth">The same crest without its small bumps and peaks: the cliff's large-scale shape
-        /// (overhangs, alcoves) follows this one, so it does not jump from one column to the next under a peak.</param>
-        float CrestHeight(float2 p, out float smooth)
-        {
-            float2 q = p / crestScale + seed * 1.91f;
-            // Noise values bunch up around 0: stretch them so the whole range is actually used.
-            float large = math.clamp(noise.snoise(q) * 1.4f, -1f, 1f);
-            float h = heightAbove + crestVariation * large;
-
-            // Saddles: where their own (slower) noise is high, the crest sags down to its lowest height.
-            if (saddles > 0f)
-            {
-                float s = noise.snoise(p / (crestScale * 0.8f) + seed * 4.1f + 31f);
-                float threshold = 0.85f - 0.6f * saddles;
-                h = math.lerp(h, minCrestAbove, math.smoothstep(threshold, threshold + 0.2f, s));
-            }
-            smooth = Ceiling(h);
-
-            h += crestDetail * noise.snoise(p / (crestScale * 0.2f) + seed * 2.3f + 7.7f);
-            // Peaks: spires rising above the crest.
-            if (peaks > 0f)
-            {
-                float k = noise.snoise(p / 12f + seed * 5.7f + 53f);
-                float threshold = 0.8f - 0.5f * peaks;
-                float peak = math.smoothstep(threshold, threshold + 0.25f, k);
-                h += peak * peak * peakHeight;
-            }
-            return Ceiling(h);
-        }
-
-        /// <summary>Keeps a crest height between the lowest crest and the ceiling, easing in instead of a flat cut.</summary>
-        float Ceiling(float h)
-        {
-            float ceiling = maxHeightAbove - shoulderRadius - plateauRelief; // the shoulder and swells sit on top
-            const float Ease = 2.5f;
-            if (h > ceiling - Ease) h = ceiling - Ease * math.exp(-(h - (ceiling - Ease)) / Ease);
-            return math.max(h, minCrestAbove);
-        }
-
-        /// <summary>
-        /// The ledges of one column: their heights (x, y) and how far the face above each is set back (z, w).
-        /// Ledges are old sea levels, so they run almost level (a gentle wander of about a metre), and are only found
-        /// on some stretches of the outline.
-        /// </summary>
-        float4 Ledges(float2 p, float yBottom, float yTop)
-        {
-            var ledges = new float4(0f, 0f, 0f, 0f);
-            float typicalTop = swimSize.y * 0.5f + heightAbove;
-            for (int i = 0; i < ledgeCount; i++)
-            {
-                float presence = noise.snoise(p / (crestScale * 0.7f) + seed * 6.1f + 100f + i * 37f);
-                // Wide fade: a ledge tapers off over several metres at its ends instead of stopping in a sharp corner.
-                float threshold = 0.3f - 1.2f * ledgeCoverage;
-                float mask = math.smoothstep(threshold, threshold + 0.9f, presence);
-                // Depth also wanders, so a ledge widens and narrows along its length.
-                mask *= 0.55f + 0.45f * noise.snoise(p / 12f + seed * 2.9f + i * 19f);
-                if (mask <= 0f) continue;
-                float level = 0.35f + 0.3f * i;
-                float ledgeY = math.lerp(yBottom, typicalTop, level) + 1f * noise.snoise(p / 25f + seed * 1.3f + i * 11f);
-                if (ledgeY < FloorY + 3f) continue; // not in the sand
-                // Fades out where the crest comes down to it (a saddle), instead of stopping short.
-                mask *= math.smoothstep(ledgeY + 1f, ledgeY + 3f, yTop);
-                ledges[i] = ledgeY;
-                ledges[i + 2] = ledgeDepth * mask;
-            }
-            return ledges;
-        }
-
-        /// <summary>
-        /// Outward offset of the cliff face at height y (m): the face above each ledge is set back, with a short rise
-        /// so the ledge's top is nearly flat (corals can grow on it).
-        /// </summary>
-        static float LedgeOffset(float4 ledges, float y)
-            => ledges.z * math.smoothstep(ledges.x - 0.4f, ledges.x + 0.4f, y)
-             + ledges.w * math.smoothstep(ledges.y - 0.4f, ledges.y + 0.4f, y);
-
-        /// <summary>
-        /// The cliff's cross-section at one point of the outline, as a polyline in (outward offset, height), with its
-        /// arc length and face weight (1 on the face, fading over the shoulder, 0 on the plateau): x, y, z, w.
-        /// Returns the total length; yTop = top of the face.
-        /// </summary>
-        float ColumnProfile(float2 p, float yBottom, float swimTop, List<float4> points, out float yTop, out float smoothTop)
-        {
-            points.Clear();
-            yTop = swimTop + CrestHeight(p, out float smoothCrest);
-            smoothTop = swimTop + smoothCrest;
-            float length = 0f;
-            float2 previous = new float2(0f, yBottom);
-
-            void Add(float outward, float y, float weight)
-            {
-                var point = new float2(outward, y);
-                length += math.distance(previous, point);
-                previous = point;
-                points.Add(new float4(outward, y, length, weight));
-            }
-
-            // The face, with its ledges (fine steps: the ledges are short in height).
-            var ledges = Ledges(p, yBottom, smoothTop);
-            int faceSteps = math.max(2, (int)math.ceil((yTop - yBottom) / 0.1f));
-            for (int i = 0; i <= faceSteps; i++)
-            {
-                float y = math.lerp(yBottom, yTop, (float)i / faceSteps);
-                Add(LedgeOffset(ledges, y), y, 1f);
-            }
-            float topOffset = previous.x;
-
-            // A quarter-circle shoulder turning away from the fish.
-            const int ShoulderSteps = 12;
-            for (int i = 1; i <= ShoulderSteps; i++)
-            {
-                float angle = 0.5f * math.PI * i / ShoulderSteps;
-                Add(topOffset + shoulderRadius * (1f - math.cos(angle)), yTop + shoulderRadius * math.sin(angle), math.cos(angle));
-            }
-
-            // The plateau, dropping away from the cliff edge by an amount that varies along the outline.
-            float drop = plateauDrop * (0.5f + 0.5f * noise.snoise(p / crestScale + seed * 8.3f + 71f));
-            int plateauSteps = math.max(1, (int)math.ceil(plateauWidth / 0.25f));
-            for (int i = 1; i <= plateauSteps; i++)
-            {
-                float d = plateauWidth * i / plateauSteps;
-                float t = d / math.max(plateauWidth, 1e-3f);
-                Add(topOffset + shoulderRadius + d, yTop + shoulderRadius - drop * t * math.sqrt(t), 0f);
-            }
-            return length;
-        }
-
-        /// <summary>
-        /// Inward displacement of the cliff (m), and how recessed the point is (0..1).
-        /// Eroded reef limestone: rounded, billowing masses (no preferred direction), solution pockets dissolved into
-        /// them (cellular noise: round hollows separated by sharp rims), a few horizontal undercut notches, rare deep
-        /// alcoves, an overhanging top and a base that flares out onto the sand. The texture adds the fine detail.
-        /// </summary>
-        float CliffDisplacement(float3 p, float yBottom, float yTop, out float cavity)
-        {
-            float3 s = p + seed * 17.3f;
-            float f = 1f / massSize;
-            float height01 = math.saturate((p.y - yBottom) / (yTop - yBottom));
-
-            // Rounded masses: isotropic noise with a soft "pillow" profile, plus a smaller set on top.
-            // (A plain, smooth profile: sharper "pillow" shapes read as caves.)
-            float mass = noise.snoise(s * f) + 0.25f * noise.snoise(s * f * 2.1f + 5.1f);
-            mass /= 1.25f;                                                                // ~[-1, 1]
-            float t = 0.55f + 0.42f * mass;
-
-            // Alcoves: rare, deep recesses near the bottom half.
-            float alcoveMask = math.smoothstep(0.55f, 0.8f, noise.snoise(new float3(s.x * 0.05f, s.y * 0.12f, s.z * 0.05f)));
-            alcoveMask *= 1f - math.smoothstep(0.2f, 0.65f, height01);
-            t -= 0.6f * alcoveMask;
-
-            float carve = math.lerp(-outwardRelief, inwardRelief, math.saturate(t));
-
-            // Solution pockets: distance to the nearest cell centre; small distance = inside a round hollow.
-            float2 cells = noise.cellular(s / pocketSize);
-            // Squared profile: round-bottomed hollows with fairly sharp rims between them.
-            float pocket = 1f - math.smoothstep(0.05f, 0.6f, cells.x);
-            pocket *= pocket;
-            pocket *= math.smoothstep(1f - pocketCoverage - 0.1f, 1f - pocketCoverage + 0.1f,
-                                      0.5f + 0.5f * noise.snoise(s * 0.11f + 40f));
-            // Smaller pockets inside the big ones' rims.
-            float2 small = noise.cellular(s / (pocketSize * 0.4f) + 13f);
-            pocket += 0.35f * (1f - math.smoothstep(0.1f, 0.6f, small.x)) * pocketCoverage;
-            carve -= pocket * pocketDepth;
-
-            // Undercut notches: one or two wavy horizontal grooves, deepest where the rock sticks out.
-            float notchY = p.y + noise.snoise(new float3(s.x * 0.08f, 0f, s.z * 0.08f)) * 1.5f;
-            float notch = math.exp(-math.pow((notchY - (FloorY + 4.5f)) / 1.6f, 2f))
-                        + 0.6f * math.exp(-math.pow((notchY - (FloorY + 11f)) / 1.3f, 2f));
-            carve -= notch * notchDepth * math.saturate(0.4f + 0.6f * mass);
-
-            // Overhang at the top, flared base at the bottom (both pushed inward, still capped by inwardRelief).
-            carve += overhang * inwardRelief * math.smoothstep(0.65f, 1f, height01) * (0.6f + 0.4f * mass);
-            float baseFlare = 1f - math.smoothstep(FloorY - 1f, FloorY + 2.5f, p.y);
-            carve = math.lerp(carve, math.max(carve, inwardRelief * 0.7f), baseFlare);
-            carve = math.clamp(carve, -outwardRelief - pocketDepth - notchDepth, inwardRelief);
-
-            cavity = math.saturate(1f - (carve + outwardRelief) / (outwardRelief + inwardRelief)) * 0.7f
-                   + math.saturate(pocket) * 0.3f;
-            return carve;
-        }
-
-        /// <summary>
-        /// Rounded rectangle the cliff line starts from (half sizes and corner radius). Its sides are pushed out far
-        /// enough that even the rounded corners stay <see cref="wallMargin"/> away from the corners of the swimming
-        /// volume: the distance from a box corner to the arc is r - sqrt(2) * (r - d), where d is the side offset, so
-        /// d must be at least r - (r - margin) / sqrt(2).
-        /// </summary>
-        void BaseOutline(out float hx, out float hz, out float r)
-        {
-            float sx = swimSize.x * 0.5f, sz = swimSize.z * 0.5f;
-            r = math.clamp(cornerRadius, wallMargin, math.min(sx, sz) + wallMargin);
-            float d = math.max(wallMargin, r - (r - wallMargin) / math.SQRT2);
-            hx = sx + d;
-            hz = sz + d;
-        }
-
-        /// <summary>Point and outward normal on a rounded rectangle, at distance s along its perimeter.</summary>
-        static void PathPoint(float s, float hx, float hz, float r, out float2 point, out float2 outward)
-        {
-            float lx = 2f * hx - 2f * r, lz = 2f * hz - 2f * r, arc = 0.5f * math.PI * r;
-            if (s < lx) { point = new float2(-hx + r + s, -hz); outward = new float2(0, -1); return; }
-            s -= lx;
-            if (s < arc) { Corner(new float2(hx - r, -hz + r), -0.5f * math.PI + s / r, r, out point, out outward); return; }
-            s -= arc;
-            if (s < lz) { point = new float2(hx, -hz + r + s); outward = new float2(1, 0); return; }
-            s -= lz;
-            if (s < arc) { Corner(new float2(hx - r, hz - r), s / r, r, out point, out outward); return; }
-            s -= arc;
-            if (s < lx) { point = new float2(hx - r - s, hz); outward = new float2(0, 1); return; }
-            s -= lx;
-            if (s < arc) { Corner(new float2(-hx + r, hz - r), 0.5f * math.PI + s / r, r, out point, out outward); return; }
-            s -= arc;
-            if (s < lz) { point = new float2(-hx, hz - r - s); outward = new float2(-1, 0); return; }
-            s -= lz;
-            Corner(new float2(-hx + r, -hz + r), math.PI + math.min(s, arc) / r, r, out point, out outward);
-        }
-
-        static void Corner(float2 center, float angle, float r, out float2 point, out float2 outward)
-        {
-            outward = new float2(math.cos(angle), math.sin(angle));
-            point = center + outward * r;
+            LastBuildMilliseconds = (Time.realtimeSinceStartup - startTime) * 1000f;
         }
 
         // ---------------------------------------------------------------- boulders
@@ -487,13 +297,13 @@ namespace SeaSim.Environment
         /// Loose boulders half-buried in the sand, mostly near the cliffs. Their size is capped so their top stays
         /// below the swimming volume.
         /// </summary>
-        void BuildBoulders(List<Vector3> vertices, List<Vector2> uvs, List<int> triangles)
+        void BuildBoulders(EnclaveShape shape, List<Vector3> vertices, List<Vector2> uvs, List<int> triangles)
         {
             if (boulderCount == 0) return;
             BuildIcosphere(2, out var unitVerts, out var unitTris);
             var rng = new Unity.Mathematics.Random((uint)(seed * 7919 + 1));
             float maxRadius = math.max(0.3f, (floorDepth - 0.3f) / 1.2f);
-            BaseOutline(out float hx, out float hz, out _);
+            shape.BaseOutline(out float hx, out float hz, out _);
 
             for (int b = 0; b < boulderCount; b++)
             {
@@ -503,9 +313,9 @@ namespace SeaSim.Environment
                 float2 xz = new float2(dir.x * hx, dir.y * hz) * math.lerp(0.25f, 0.92f, edge);
                 float radius = rng.NextFloat(0.35f, maxRadius) * math.lerp(0.6f, 1f, edge);
                 // Sit on the actual sand surface (lowest point under the stone, so it never floats over a hollow).
-                float ground = math.min(SandHeight(xz.x, xz.y),
-                               math.min(math.min(SandHeight(xz.x + radius, xz.y), SandHeight(xz.x - radius, xz.y)),
-                                        math.min(SandHeight(xz.x, xz.y + radius), SandHeight(xz.x, xz.y - radius))));
+                float ground = math.min(shape.SandHeight(xz.x, xz.y),
+                               math.min(math.min(shape.SandHeight(xz.x + radius, xz.y), shape.SandHeight(xz.x - radius, xz.y)),
+                                        math.min(shape.SandHeight(xz.x, xz.y + radius), shape.SandHeight(xz.x, xz.y - radius))));
                 // Where the sand rises, shrink the stone so its top still stays below the swimming volume.
                 float headroom = FloorY + floorDepth - 0.3f - ground;
                 radius = math.min(radius, math.max(0.2f, headroom / 1.6f));
@@ -570,56 +380,6 @@ namespace SeaSim.Environment
             verts.Add(math.normalize((verts[a] + verts[b]) * 0.5f));
             cache[key] = verts.Count - 1;
             return verts.Count - 1;
-        }
-
-        // ---------------------------------------------------------------- sand
-
-        /// <summary>Half sizes of the sand floor: it reaches under the deepest bays of the outline.</summary>
-        void FloorExtents(out float hx, out float hz)
-        {
-            BaseOutline(out hx, out hz, out _);
-            hx += outlineIrregularity + 2f;
-            hz += outlineIrregularity + 2f;
-        }
-
-        /// <summary>Soft dunes, slightly elongated, rising a little toward the edges (unitless, times floorRelief).</summary>
-        float DuneHeight(float px, float pz, float hx, float hz)
-        {
-            float2 q = new float2(px, pz) * 0.07f + seed * 7.31f;
-            float h = noise.snoise(q) * 0.6f + noise.snoise(q * new float2(2.4f, 1.2f)) * 0.3f;
-            float edge = math.max(math.abs(px) / hx, math.abs(pz) / hz);
-            return h + math.smoothstep(0.75f, 1f, edge) * 1.2f;
-        }
-
-        /// <summary>Height of the sand surface at a point (local space).</summary>
-        float SandHeight(float px, float pz)
-        {
-            FloorExtents(out float hx, out float hz);
-            return FloorY + DuneHeight(px, pz, hx, hz) * floorRelief;
-        }
-
-        void BuildFloor(List<Vector3> vertices, List<Vector2> uvs, List<int> triangles)
-        {
-            FloorExtents(out float hx, out float hz);
-            int nx = math.max(2, (int)math.ceil(2f * hx / resolution));
-            int nz = math.max(2, (int)math.ceil(2f * hz / resolution));
-            int start = vertices.Count;
-            for (int z = 0; z <= nz; z++)
-            for (int x = 0; x <= nx; x++)
-            {
-                float px = math.lerp(-hx, hx, (float)x / nx);
-                float pz = math.lerp(-hz, hz, (float)z / nz);
-                float h = DuneHeight(px, pz, hx, hz);
-                vertices.Add(new Vector3(px, FloorY + h * floorRelief, pz));
-                uvs.Add(new Vector2(math.saturate(0.5f - 0.5f * h), 1f));
-            }
-            int stride = nx + 1;
-            for (int z = 0; z < nz; z++)
-            for (int x = 0; x < nx; x++)
-            {
-                int a = start + z * stride + x, b = a + stride;
-                triangles.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
-            }
         }
 
         void OnDrawGizmosSelected()
