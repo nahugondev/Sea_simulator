@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish02
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Palette surgeonfish
+  scientificName: Paracanthurus hepatus
   material: {fileID: 2100000, guid: b896a0d55af2c184196c4cd9810ad76c, type: 2}
   model: {fileID: 3575737218517150259, guid: d1f0a55db03c2bd468b0310899fbcea5, type: 3}
   modelForward: {x: 0, y: -1, z: 0}

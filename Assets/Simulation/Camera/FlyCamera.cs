@@ -18,6 +18,12 @@ namespace SeaSim.CameraControl
         Vector3 velocity;
         float yaw, pitch;
 
+        /// <summary>Movement speed (m/s), also changed with the mouse wheel.</summary>
+        public float MoveSpeed { get => moveSpeed; set => moveSpeed = Mathf.Clamp(value, 0.5f, 100f); }
+        /// <summary>Degrees turned per pixel of mouse movement.</summary>
+        public float LookSensitivity { get => lookSensitivity; set => lookSensitivity = Mathf.Max(0.01f, value); }
+        bool looking;
+
         void OnEnable()
         {
             var e = transform.eulerAngles;
@@ -31,7 +37,10 @@ namespace SeaSim.CameraControl
             var mouse = Mouse.current;
             if (kb == null || mouse == null) return;
 
-            if (mouse.rightButton.isPressed)
+            // A look that started in the scene goes on over the interface; one cannot start over it.
+            if (!mouse.rightButton.isPressed) looking = false;
+            else if (mouse.rightButton.wasPressedThisFrame) looking = !InterfaceFocus.PointerOver;
+            if (looking)
             {
                 Vector2 d = mouse.delta.ReadValue() * lookSensitivity;
                 yaw += d.x;
@@ -40,7 +49,7 @@ namespace SeaSim.CameraControl
             }
 
             float scroll = mouse.scroll.ReadValue().y;
-            if (Mathf.Abs(scroll) > 0.01f)
+            if (Mathf.Abs(scroll) > 0.01f && !InterfaceFocus.PointerOver)
                 moveSpeed = Mathf.Clamp(moveSpeed * (scroll > 0 ? 1.15f : 1f / 1.15f), 0.5f, 100f);
 
             // Key bindings use physical positions, so WASD on QWERTY == ZQSD on AZERTY.

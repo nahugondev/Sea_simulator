@@ -12,6 +12,11 @@ namespace SeaSim.Fish
     [CreateAssetMenu(menuName = "SeaSim/Fish Species", fileName = "FishSpecies")]
     public class FishSpecies : ScriptableObject
     {
+        [Tooltip("Name shown to the viewer (e.g. in the in-game menu). The asset name is used when left empty.")]
+        public string displayName;
+        [Tooltip("Scientific name shown under it: the species, or only the genus or family when the model is not identified for sure.")]
+        public string scientificName;
+
         [Header("Look")]
         public Material material;
         [Tooltip("3D model of the fish (prefab or model asset, one static mesh). It is re-oriented, centred and scaled " +
@@ -30,6 +35,9 @@ namespace SeaSim.Fish
         [Range(0f, 1f)] public float juvenileShare = 0.25f;
         [Tooltip("Size range of the young fish, as a fraction of the standard length (min, max).")]
         public Vector2 juvenileSize = new Vector2(0.3f, 0.45f);
+
+        /// <summary>The name to show: <see cref="displayName"/>, or the asset name.</summary>
+        public string DisplayName => string.IsNullOrWhiteSpace(displayName) ? name : displayName;
 
         /// <summary>Length (m) of the largest fish this species can have.</summary>
         public float MaxLength => length * Mathf.Max(1f + sizeVariation, juvenileSize.y);

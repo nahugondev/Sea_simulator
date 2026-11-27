@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish08
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Yellowtail surgeonfish
+  scientificName: Acanthurus sp.
   material: {fileID: 2100000, guid: a62f280aee47c8c429aa118f9c02db0a, type: 2}
   model: {fileID: 6532390608373288709, guid: e2fa11413a7fc4c42b47892cb1e2ea6e, type: 3}
   modelForward: {x: 0, y: -1, z: 0}

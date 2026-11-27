@@ -73,6 +73,15 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - Le tout coûte environ 0,5 ms par image avec 20 000 poissons
 - Réglages sur l'objet `UnderwaterLight` de la scène
 
+## Menu en jeu
+
+- La touche **Tab** ouvre un panneau de réglages sur le côté (en anglais) ; une petite touche « Tab · Settings » rappelle en permanence comment l'ouvrir
+- Réglages en direct : nombre de poissons (total et par espèce), requins, cohésion des bancs, distance aux roches, taille de la zone et des falaises, densité des coraux et des algues, eau et lumière, caméra, vitesse de la simulation et pause
+- Chaque réglage modifié peut être remis à sa valeur d'origine (petite flèche), une info-bulle explique ce qu'il change, et un graphique montre le temps de chaque image
+- **Suivre un animal** : un clic sur un poisson (ou le requin) dans la scène, ou le choix d'une espèce dans le menu ; la molette règle la distance, le clic droit tourne autour, Échap le lâche
+- Les espèces ont leur nom anglais et leur nom scientifique
+- Interface en **UI Toolkit** : la mise en page (UXML) et le style (USS) sont séparés du code, et les réglages sont décrits dans une simple table
+
 ## Crédits
 
 - Textures de roche (*Rock Pitted Mossy*) et de sable (*Sand 01*) : [Poly Haven](https://polyhaven.com), licence CC0

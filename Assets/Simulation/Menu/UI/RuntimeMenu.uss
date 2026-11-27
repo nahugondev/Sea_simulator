@@ -1,0 +1,490 @@
+/* In-game settings menu: a translucent side panel over the scene, and a key hint while it is closed. */
+
+.menu-root {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+/* ---- Key hint (menu closed) ---- */
+
+.key-hint {
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 12px 6px 6px;
+    border-radius: 10px;
+    background-color: rgba(4, 30, 36, 0.55);
+    transition-property: opacity, translate;
+    transition-duration: 0.2s;
+}
+
+.key-hint:hover { background-color: rgba(4, 30, 36, 0.8); }
+
+.key-hint--hidden {
+    opacity: 0;
+    translate: 0 12px;
+}
+
+.keycap {
+    min-width: 44px;
+    height: 32px;
+    padding: 0 10px;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 15px;
+    color: rgb(225, 245, 238);
+    background-color: rgba(255, 255, 255, 0.1);
+    border-width: 1px 1px 3px 1px;
+    border-color: rgba(225, 245, 238, 0.55);
+    border-radius: 6px;
+}
+
+.key-hint-label {
+    margin-left: 10px;
+    font-size: 15px;
+    color: rgb(225, 245, 238);
+}
+
+/* ---- Panel ---- */
+
+.panel {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    bottom: 16px;
+    width: 380px;
+    padding: 16px 18px 12px 18px;
+    border-radius: 12px;
+    background-color: rgba(4, 26, 32, 0.86);
+    border-width: 1px;
+    border-color: rgba(157, 225, 203, 0.18);
+    transition-property: translate, opacity;
+    transition-duration: 0.22s;
+    transition-timing-function: ease-out-cubic;
+}
+
+.panel--closed {
+    translate: 420px 0;
+    opacity: 0;
+}
+
+.panel-header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.panel-title {
+    flex-grow: 1;
+    font-size: 20px;
+    -unity-font-style: bold;
+    color: rgb(225, 245, 238);
+}
+
+.panel-hint {
+    font-size: 12px;
+    color: rgba(225, 245, 238, 0.5);
+    margin-right: 8px;
+}
+
+.close {
+    width: 28px;
+    height: 28px;
+    font-size: 18px;
+    color: rgb(225, 245, 238);
+    background-color: rgba(255, 255, 255, 0.06);
+    border-width: 0;
+    border-radius: 6px;
+    margin: 0;
+}
+
+.close:hover { background-color: rgba(255, 255, 255, 0.16); }
+
+.group {
+    font-size: 12px;
+    color: rgba(225, 245, 238, 0.55);
+    margin: 6px 0 4px 0;
+}
+
+.group {
+    margin-top: 16px;
+    padding-top: 10px;
+    border-top-width: 1px;
+    border-color: rgba(157, 225, 203, 0.15);
+}
+
+/* ---- Back to the scene's values: quiet until something was changed ---- */
+
+.reset {
+    align-self: flex-start;
+    margin: 0 0 12px 0;
+    padding: 4px 12px;
+    font-size: 13px;
+    color: rgba(225, 245, 238, 0.45);
+    background-color: rgba(255, 255, 255, 0.04);
+    border-width: 1px;
+    border-color: rgba(157, 225, 203, 0.12);
+    border-radius: 14px;
+}
+
+.reset--active {
+    color: rgb(225, 245, 238);
+    border-color: rgb(93, 202, 165);
+}
+
+.reset--active:hover { background-color: rgba(93, 202, 165, 0.25); }
+
+/* ---- Tabs ---- */
+
+.tabs {
+    flex-direction: row;
+    border-bottom-width: 1px;
+    border-color: rgba(157, 225, 203, 0.15);
+    margin-bottom: 4px;
+}
+
+.tab {
+    flex-grow: 1;
+    margin: 0;
+    padding: 8px 0;
+    font-size: 14px;
+    color: rgba(225, 245, 238, 0.6);
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0 0 2px 0;
+    border-color: rgba(0, 0, 0, 0);
+    border-radius: 0;
+}
+
+.tab:hover { color: rgb(225, 245, 238); background-color: rgba(255, 255, 255, 0.04); }
+
+.tab--selected {
+    color: rgb(225, 245, 238);
+    border-color: rgb(93, 202, 165);
+}
+
+.content { flex-grow: 1; }
+
+/* ---- Rows ---- */
+
+.row { margin: 10px 4px 2px 0; }
+
+.row-header {
+    flex-direction: row;
+    align-items: center;
+}
+
+.row-names { flex-grow: 1; flex-shrink: 1; }
+
+.row-label {
+    flex-grow: 1;
+    font-size: 14px;
+    color: rgb(225, 245, 238);
+}
+
+.row-value {
+    font-size: 13px;
+    color: rgb(159, 225, 203);
+}
+
+/* Settings that need the Apply button. */
+.row--slow .row-label { color: rgb(250, 199, 117); }
+
+.slider { margin: 2px 0 0 0; }
+
+.slider .unity-base-slider__tracker {
+    background-color: rgba(255, 255, 255, 0.14);
+    border-width: 0;
+    height: 4px;
+    margin-top: -2px;
+}
+
+.slider .unity-base-slider__dragger {
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    border-radius: 8px;
+    border-width: 0;
+    background-color: rgb(93, 202, 165);
+}
+
+.switch { margin: 0; }
+
+.switch .unity-toggle__checkmark {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(157, 225, 203, 0.4);
+}
+
+.action {
+    margin: 18px 0 4px 0;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: rgb(225, 245, 238);
+    background-color: rgba(255, 255, 255, 0.06);
+    border-width: 1px;
+    border-color: rgba(157, 225, 203, 0.25);
+    border-radius: 6px;
+}
+
+.action:hover { background-color: rgba(255, 255, 255, 0.14); }
+
+/* ---- Apply bar and stats ---- */
+
+.apply-bar {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background-color: rgba(186, 117, 23, 0.25);
+}
+
+.apply-label {
+    flex-grow: 1;
+    font-size: 13px;
+    color: rgb(250, 199, 117);
+    white-space: normal;
+}
+
+.apply {
+    margin: 0;
+    padding: 5px 14px;
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: rgb(65, 36, 2);
+    background-color: rgb(239, 159, 39);
+    border-width: 0;
+    border-radius: 6px;
+}
+
+.apply:hover { background-color: rgb(250, 199, 117); }
+
+.stats {
+    margin-top: 8px;
+    font-size: 12px;
+    color: rgba(225, 245, 238, 0.5);
+}
+
+/* ---- Per-setting reset arrow (visible only once the setting was changed) ---- */
+
+.row-reset {
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    color: rgba(159, 225, 203, 0.6);
+}
+
+.row-reset:hover { color: rgb(225, 245, 238); }
+
+/* ---- Tooltip, beside the panel ---- */
+
+.tooltip {
+    position: absolute;
+    max-width: 300px;
+    padding: 8px 12px;
+    font-size: 13px;
+    white-space: normal;
+    color: rgb(225, 245, 238);
+    background-color: rgba(4, 26, 32, 0.94);
+    border-width: 1px;
+    border-color: rgba(157, 225, 203, 0.3);
+    border-radius: 8px;
+}
+
+/* ---- Frame time graph ---- */
+
+.graph-header {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 10px;
+}
+
+.graph-title {
+    flex-grow: 1;
+    font-size: 12px;
+    color: rgba(225, 245, 238, 0.55);
+}
+
+.legend {
+    font-size: 11px;
+    margin-left: 10px;
+}
+
+.legend--frame { color: rgb(93, 202, 165); }
+.legend--simulation { color: rgb(239, 159, 39); }
+
+.graph {
+    height: 56px;
+    margin-top: 4px;
+    border-radius: 6px;
+    background-color: rgba(0, 0, 0, 0.25);
+}
+
+.frame-graph {
+    flex-grow: 1;
+    margin: 4px;
+}
+
+/* ---- Follow an animal: picker in the menu ---- */
+
+.group--first { margin-top: 6px; padding-top: 0; border-top-width: 0; }
+
+.picker {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.picker-arrow {
+    width: 32px;
+    height: 30px;
+    margin: 0;
+    font-size: 18px;
+    color: rgb(225, 245, 238);
+    background-color: rgba(255, 255, 255, 0.06);
+    border-width: 1px;
+    border-color: rgba(157, 225, 203, 0.25);
+    border-radius: 6px;
+}
+
+.picker-arrow:hover { background-color: rgba(255, 255, 255, 0.16); }
+
+.picker-name {
+    flex-grow: 1;
+    -unity-text-align: middle-center;
+    font-size: 14px;
+    color: rgb(225, 245, 238);
+}
+
+.action--follow { margin-top: 8px; }
+
+.picker-help {
+    margin-top: 4px;
+    font-size: 12px;
+    color: rgba(225, 245, 238, 0.5);
+}
+
+/* ---- Follow an animal: key hints at the bottom of the screen ---- */
+
+.follow-hud {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 24px;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    transition-property: opacity;
+    transition-duration: 0.2s;
+}
+
+.follow-hud--hidden { opacity: 0; }
+
+.follow-name {
+    margin-right: 18px;
+    padding: 6px 12px;
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: rgb(225, 245, 238);
+    background-color: rgba(4, 30, 36, 0.6);
+    border-radius: 8px;
+}
+
+.hint {
+    flex-direction: row;
+    align-items: center;
+    margin: 0 8px;
+    padding: 5px 10px 5px 5px;
+    border-radius: 8px;
+    background-color: rgba(4, 30, 36, 0.55);
+}
+
+.keycap--small {
+    min-width: 0;
+    height: 26px;
+    font-size: 13px;
+}
+
+.hint-label {
+    margin-left: 8px;
+    font-size: 13px;
+    color: rgb(225, 245, 238);
+}
+
+/* ---- Scientific names (species), under the common name ---- */
+
+.scientific-name {
+    font-size: 11px;
+    -unity-font-style: italic;
+    color: rgba(159, 225, 203, 0.6);
+    margin-top: -1px;
+}
+
+.picker-names {
+    flex-grow: 1;
+    align-items: center;
+}
+
+.picker-scientific { -unity-text-align: middle-center; }
+
+/* ---- Scrollbar of the panel, in the menu's style ---- */
+
+.content .unity-scroll-view__vertical-scroller {
+    width: 8px;
+    margin-left: 6px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+/* No arrow buttons: the wheel and the thumb are enough. */
+.content .unity-scroll-view__vertical-scroller .unity-scroller__low-button,
+.content .unity-scroll-view__vertical-scroller .unity-scroller__high-button {
+    display: none;
+}
+
+/* The slider inside the scrollbar, and its parts, keep a minimum width of their own: hold them to the bar's width,
+   otherwise the track is drawn three times wider than the thumb. */
+.content .unity-scroll-view__vertical-scroller .unity-scroller__slider,
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__input,
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__drag-container {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.content .unity-scroll-view__vertical-scroller .unity-scroller__slider { flex-grow: 1; }
+
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__tracker {
+    left: 0;
+    right: 0;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__dragger-border {
+    display: none;
+}
+
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__dragger {
+    left: 1px;
+    width: 6px;
+    margin: 0;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(93, 202, 165, 0.45);
+}
+
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__dragger:hover {
+    background-color: rgba(93, 202, 165, 0.8);
+}
+
+.content .unity-scroll-view__vertical-scroller .unity-base-slider__dragger:active {
+    background-color: rgb(93, 202, 165);
+}

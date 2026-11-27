@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish05
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Yellow tang
+  scientificName: Zebrasoma flavescens
   material: {fileID: 2100000, guid: 5e7355018ed4f6d43a5dfae42d1f9b0f, type: 2}
   model: {fileID: 6261520653407212394, guid: cfc8f92a3d4f2a84983552fdbf715b97, type: 3}
   modelForward: {x: 0, y: -1, z: 0}

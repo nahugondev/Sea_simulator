@@ -145,6 +145,15 @@ namespace SeaSim.Fish
         /// <summary>Level of detail of the mesh drawn into the shadow maps (0 = full model). Can be changed at runtime.</summary>
         public int ShadowLod { get => shadowLod; set => shadowLod = value; }
 
+        float schoolingScale = 1f;
+        /// <summary>
+        /// Multiplies every species' cohesion and alignment (1 = as set on each species): above 1, schools stay tighter
+        /// and move as one; below 1, fish wander apart.
+        /// </summary>
+        public float SchoolingScale { get => schoolingScale; set => schoolingScale = Mathf.Max(0f, value); }
+        /// <summary>Distance (m) from the rock, the sand, the wreck and the corals at which fish start turning away.</summary>
+        public float ObstacleAvoidance { get => obstacleAvoidance; set => obstacleAvoidance = Mathf.Max(0.1f, value); }
+
         /// <summary>
         /// The species' shadow mesh (built on first use, rebuilt when <see cref="ShadowLod"/> changes, e.g. in the
         /// Inspector), or null when its model has no levels of detail.
@@ -274,7 +283,11 @@ namespace SeaSim.Fish
             for (int s = 0; s < speciesList.Count; s++)
             {
                 var sp = speciesList[s];
-                speciesData[s] = sp.ToData();
+                var data = sp.ToData();
+                // How tightly fish keep together, for every species at once (e.g. from the in-game menu).
+                data.boids.cohesionWeight *= schoolingScale;
+                data.boids.alignmentWeight *= schoolingScale;
+                speciesData[s] = data;
                 // Body reach = largest distance at which two bodies can interact.
                 float maxLength = sp.MaxLength;
                 reach = math.max(reach, maxLength * (1f + 2f * sp.schooling.bodyRadius * math.max(1f, sp.schooling.bodyHeightRatio) + sp.schooling.personalSpace));

@@ -1,0 +1,62 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="RuntimeMenu.uss" />
+    <ui:VisualElement name="menu-root" class="menu-root" picking-mode="Ignore">
+
+        <!-- Shown while the menu is closed: which key opens it. -->
+        <ui:VisualElement name="key-hint" class="key-hint">
+            <ui:Label name="key-name" text="Tab" class="keycap" />
+            <ui:Label text="Settings" class="key-hint-label" />
+        </ui:VisualElement>
+
+        <!-- The side panel. -->
+        <ui:VisualElement name="panel" class="panel panel--closed">
+            <ui:VisualElement class="panel-header">
+                <ui:Label text="Settings" class="panel-title" />
+                <ui:Label name="close-hint" text="Tab to close" class="panel-hint" />
+                <ui:Button name="close" text="×" class="close" focusable="false" />
+            </ui:VisualElement>
+
+            <ui:Button name="reset" text="Reset all" class="reset" focusable="false" />
+
+            <ui:VisualElement name="tabs" class="tabs" />
+            <ui:ScrollView name="content" class="content" mode="Vertical" horizontal-scroller-visibility="Hidden" />
+
+            <ui:VisualElement name="apply-bar" class="apply-bar">
+                <ui:Label name="apply-label" text="Changes to apply" class="apply-label" />
+                <ui:Button name="apply" text="Apply" class="apply" focusable="false" />
+            </ui:VisualElement>
+
+            <ui:VisualElement class="graph-header">
+                <ui:Label text="Time per frame" class="graph-title" />
+                <ui:Label text="frame" class="legend legend--frame" />
+                <ui:Label text="simulation" class="legend legend--simulation" />
+            </ui:VisualElement>
+            <ui:VisualElement name="graph" class="graph" />
+            <ui:Label name="stats" text="" class="stats" />
+        </ui:VisualElement>
+
+        <!-- Shown while an animal is followed: which one, and the keys that work. -->
+        <ui:VisualElement name="follow-hud" class="follow-hud follow-hud--hidden" picking-mode="Ignore">
+            <ui:Label name="follow-name" text="" class="follow-name" picking-mode="Ignore" />
+            <ui:VisualElement class="hint" picking-mode="Ignore">
+                <ui:Label text="Wheel" class="keycap keycap--small" picking-mode="Ignore" />
+                <ui:Label text="distance" class="hint-label" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:VisualElement class="hint" picking-mode="Ignore">
+                <ui:Label text="Right click" class="keycap keycap--small" picking-mode="Ignore" />
+                <ui:Label text="orbit" class="hint-label" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:VisualElement class="hint" picking-mode="Ignore">
+                <ui:Label text="Click" class="keycap keycap--small" picking-mode="Ignore" />
+                <ui:Label text="follow another" class="hint-label" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:VisualElement class="hint" picking-mode="Ignore">
+                <ui:Label text="Esc" class="keycap keycap--small" picking-mode="Ignore" />
+                <ui:Label text="let go" class="hint-label" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Shown beside the panel while the pointer rests on a setting. -->
+        <ui:Label name="tooltip" text="" class="tooltip" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>

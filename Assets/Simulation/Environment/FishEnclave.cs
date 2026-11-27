@@ -145,6 +145,11 @@ namespace SeaSim.Environment
             }
         }
 
+        /// <summary>Size of the swimming volume (m). Changing it rebuilds the enclave around it.</summary>
+        public Vector3 SwimSize { get => swimSize; set { swimSize = value; dirty = true; } }
+        /// <summary>Typical height of the cliffs above the swimming volume (m). Changing it rebuilds the enclave.</summary>
+        public float CliffHeight { get => heightAbove; set { heightAbove = value; dirty = true; } }
+
         void OnValidate()
         {
             inwardRelief = math.min(inwardRelief, wallMargin * 0.8f); // rock never reaches the fish

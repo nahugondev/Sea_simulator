@@ -187,6 +187,10 @@ namespace SeaSim.Environment
         public float FloorCoralDensity { get => floorCoralDensity; set { floorCoralDensity = value; dirty = true; } }
         /// <summary>Coral density on the walls (colonies per 100 m²).</summary>
         public float WallCoralDensity { get => wallCoralDensity; set { wallCoralDensity = value; dirty = true; } }
+        /// <summary>Algae density (tufts per 100 m², on the floor; the walls get <c>wallAlgaeShare</c> of it).</summary>
+        public float AlgaeDensity { get => algaeDensity; set { algaeDensity = value; dirty = true; } }
+        /// <summary>Seed of the random placement: the same seed always grows the same reef.</summary>
+        public int Seed { get => seed; set { seed = value; dirty = true; } }
 
         /// <summary>Re-grows the reef on the next frame (e.g. after changing a setting from code).</summary>
         public void MarkDirty() => dirty = true;

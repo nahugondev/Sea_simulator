@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish13
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Tomato clownfish
+  scientificName: Amphiprion frenatus
   material: {fileID: 2100000, guid: 6b6ac92c043069d4ca957b083a42ebbc, type: 2}
   model: {fileID: 1491554090334319688, guid: db80b8f6d6ebe86459af988555b904bb, type: 3}
   modelForward: {x: 0, y: -1, z: 0}
