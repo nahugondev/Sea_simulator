@@ -103,6 +103,8 @@ namespace SeaSim.Fish
         NativeArray<float4> swimStates;
         // Home of the fish that live in anemones: xyz = top of its anemone, w = how far it ventures (0 = no home).
         NativeArray<float4> homes;
+        // The rock or sand under that anemone, as a plane: xyz = normal (into the water), w = offset. Fish stay on its water side.
+        NativeArray<float4> homePlanes;
         NativeArray<Matrix4x4> matrices;
         // Sorted spatial grid (see GridLayout): fish sorted by cell, with contiguous copies of their data.
         NativeArray<int> fishCell, order, cellStart, cellCursor;
@@ -189,6 +191,8 @@ namespace SeaSim.Fish
         internal NativeArray<float>.ReadOnly GetLengths(int start, int count) => Slice(scales, start, count);
         /// <summary>Homes of the fish living in anemones (xyz = top of the anemone, w = range; 0 = no home).</summary>
         internal NativeArray<float4>.ReadOnly GetHomes(int start, int count) => Slice(homes, start, count);
+        /// <summary>The surface under each fish's anemone (xyz = normal into the water, w = plane offset).</summary>
+        internal NativeArray<float4>.ReadOnly GetHomePlanes(int start, int count) => Slice(homePlanes, start, count);
 
         NativeArray<T>.ReadOnly Slice<T>(NativeArray<T> array, int start, int count) where T : unmanaged
         {
@@ -306,6 +310,7 @@ namespace SeaSim.Fish
                 cruiseSpeeds = cruiseSpeeds,
                 temperament = temperament,
                 homes = homes,
+                homePlanes = homePlanes,
                 species = speciesData,
                 volume = volumeData,
                 predators = predators,
@@ -337,6 +342,7 @@ namespace SeaSim.Fish
                 temperament = temperament,
                 fishSpecies = fishSpecies,
                 homes = homes,
+                homePlanes = homePlanes,
                 volume = volumeData,
                 species = speciesData,
                 matrices = matrices,
@@ -439,6 +445,7 @@ namespace SeaSim.Fish
             beating = new NativeArray<byte>(n, Allocator.Persistent);
             swimStates = new NativeArray<float4>(n, Allocator.Persistent);
             homes = new NativeArray<float4>(n, Allocator.Persistent);
+            homePlanes = new NativeArray<float4>(n, Allocator.Persistent);
             homesVersion = -1; // freshly spawned: the fish that live in anemones are placed at theirs (AssignHomes)
             matrices = new NativeArray<Matrix4x4>(n, Allocator.Persistent);
             fishCell = new NativeArray<int>(n, Allocator.Persistent);
@@ -498,6 +505,7 @@ namespace SeaSim.Fish
             homesVersion = reef.AnemoneVersion;
 
             var anemones = reef.Anemones;
+            var surfaces = reef.AnemoneSurfaces;
             int nextAnemone = 0;
             homeBounds = new Bounds();
             bool firstHome = true;
@@ -510,20 +518,25 @@ namespace SeaSim.Fish
                 for (int k = 0; k < count; k++)
                 {
                     int i = school.StartIndex + k;
-                    if (groups == 0 || anemones.Count == 0) { homes[i] = float4.zero; continue; }
+                    if (groups == 0 || anemones.Count == 0) { homes[i] = float4.zero; homePlanes[i] = float4.zero; continue; }
                     // Fish k of the school belongs to group k * groups / count: groups of (almost) equal size.
                     int group = (int)((long)k * groups / count);
-                    Vector4 anemone = anemones[(nextAnemone + group) % anemones.Count];
+                    int a = (nextAnemone + group) % anemones.Count;
+                    Vector4 anemone = anemones[a];
                     float range = math.max(sp.home.homeRange * scales[i], anemone.w * 1.3f);
                     var top = new float3(anemone.x, anemone.y, anemone.z);
                     homes[i] = new float4(top, range);
+                    homePlanes[i] = surfaces[a];
+                    float3 normal = ((float4)surfaces[a]).xyz;
                     var reach = new Bounds(top, Vector3.one * (2f * range + 2f * scales[i]));
                     if (firstHome) { homeBounds = reach; firstHome = false; } else homeBounds.Encapsulate(reach);
                     if (!placeAtHome) continue;
+                    // Placed on the water side of the anemone, rather to the side than straight out from the rock.
                     var offset = rng.NextFloat3Direction() * rng.NextFloat(0.2f, 0.7f) * range;
-                    offset.y = math.abs(offset.y) * 0.5f;
+                    float outward = math.dot(offset, normal);
+                    offset += normal * (0.5f * math.abs(outward) - outward);
                     positions[i] = top + offset;
-                    velocities[i] = math.normalizesafe(new float3(-offset.z, 0f, offset.x), new float3(1f, 0f, 0f)) * cruiseSpeeds[i];
+                    velocities[i] = math.normalizesafe(math.cross(normal, offset), new float3(1f, 0f, 0f)) * cruiseSpeeds[i];
                 }
                 nextAnemone += groups;
             }
@@ -594,6 +607,7 @@ namespace SeaSim.Fish
             if (beating.IsCreated) beating.Dispose();
             if (swimStates.IsCreated) swimStates.Dispose();
             if (homes.IsCreated) homes.Dispose();
+            if (homePlanes.IsCreated) homePlanes.Dispose();
             if (matrices.IsCreated) matrices.Dispose();
             if (fishCell.IsCreated) fishCell.Dispose();
             if (order.IsCreated) order.Dispose();

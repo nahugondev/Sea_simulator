@@ -80,6 +80,9 @@ namespace SeaSim.Fish
     [BurstCompile(FloatMode = FloatMode.Fast)]
     struct SteerJob : IJobParallelFor
     {
+        /// <summary>Closest a fish living in an anemone comes to the rock or sand under it, in body lengths (centre to surface).</summary>
+        public const float HomeClearance = 0.5f;
+
         [ReadOnly] public NativeArray<int> order;
         [ReadOnly] public NativeArray<int> cellStart;
         [ReadOnly] public NativeArray<float3> sortedPositions;
@@ -91,6 +94,7 @@ namespace SeaSim.Fish
         [ReadOnly] public NativeArray<float> cruiseSpeeds;     // original index
         [ReadOnly] public NativeArray<float2> temperament;     // original index: x = nervousness, y = vigor
         [ReadOnly] public NativeArray<float4> homes;           // original index: top of its anemone, w = range (0 = none)
+        [ReadOnly] public NativeArray<float4> homePlanes;      // original index: surface under its anemone (xyz normal, w offset)
         [ReadOnly] public NativeArray<SpeciesData> species;
         public SwimVolumeData volume;
         public SchoolLightData schoolLight;
@@ -329,11 +333,17 @@ namespace SeaSim.Fish
             if (homed)
             {
                 // Drawn back once it strays toward the edge of its range; when alarmed, it dives into the tentacles
-                // (just below the top of the anemone) instead of fleeing into open water.
-                float3 refuge = toHome - new float3(0f, 0.25f * home.w * p01, 0f);
+                // (just below the top of the anemone, toward the rock it stands on) instead of fleeing into open water.
+                float4 plane = homePlanes[i];
+                float3 refuge = toHome - plane.xyz * (0.25f * home.w * p01);
                 float pull = data.home.homeWeight * math.max(away01 * away01, 1.5f * p01);
                 if (pull > 0f) accel += SteerTowards(v, refuge, desiredSpeed, maxSteer) * pull;
                 if (math.lengthsq(flee) > 0f) accel += SteerTowards(v, flee, burst, maxSteer) * escape.fleeWeight * 0.2f;
+                // Its range is the half-sphere on the water side of that rock: turned away as it nears the surface,
+                // like the volume's containment below (MotionJob holds it there if this is not enough).
+                float clearance = math.dot(plane.xyz, p) - plane.w - HomeClearance * lengthI;
+                float near = math.saturate(1f - clearance / (1.5f * lengthI));
+                accel += plane.xyz * near * near * boids.boundsWeight * maxSteer;
             }
             else if (math.lengthsq(flee) > 0f)
                 accel += SteerTowards(v, flee, burst, maxSteer) * escape.fleeWeight;
@@ -481,6 +491,7 @@ namespace SeaSim.Fish
         [ReadOnly] public NativeArray<float2> temperament;   // x = nervousness (0..1), y = vigor (thrust multiplier)
         [ReadOnly] public NativeArray<int> fishSpecies;
         [ReadOnly] public NativeArray<float4> homes;          // top of its anemone, w = range (0 = no home)
+        [ReadOnly] public NativeArray<float4> homePlanes;     // surface under its anemone: xyz = normal (into the water), w = offset
         public SwimVolumeData volume;
         [ReadOnly] public NativeArray<SpeciesData> species;
         [WriteOnly] public NativeArray<Matrix4x4> matrices;
@@ -536,13 +547,24 @@ namespace SeaSim.Fish
             float4 home = homes[i];
             if (home.w > 0f)
             {
-                // A fish living in an anemone may also be anywhere within its range of it, but never below the
-                // tentacles (the anemone sits on the sand or rock).
+                // A fish living in an anemone may also be anywhere within its range of it...
                 low = math.min(low, home.xyz - home.w);
                 high = math.max(high, home.xyz + home.w);
-                low.y = math.max(low.y, home.y - 0.3f * home.w);
             }
             p = math.clamp(p, low, high);
+            if (home.w > 0f)
+            {
+                // ...but only on the water side of the rock or sand its anemone stands on (a half-sphere, whatever
+                // the slope): pushed back out of it, losing the speed that carried it in.
+                float4 plane = homePlanes[i];
+                float depth = plane.w + SteerJob.HomeClearance * L - math.dot(plane.xyz, p);
+                if (depth > 0f)
+                {
+                    p += plane.xyz * depth;
+                    v -= plane.xyz * math.min(math.dot(v, plane.xyz), 0f);
+                    dir = math.normalizesafe(v, dir);
+                }
+            }
             positions[i] = p;
             velocities[i] = v;
 

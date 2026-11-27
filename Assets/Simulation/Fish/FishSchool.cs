@@ -61,6 +61,8 @@ namespace SeaSim.Fish
         public NativeArray<float>.ReadOnly Lengths => FishSimulation.Instance.GetLengths(startIndex, simulatedCount);
         /// <summary>Per-fish home, for species living in anemones: xyz = top of its anemone, w = its range (0 = none).</summary>
         public NativeArray<float4>.ReadOnly Homes => FishSimulation.Instance.GetHomes(startIndex, simulatedCount);
+        /// <summary>Per-fish surface under its anemone: xyz = normal (into the water), w = plane offset. The fish keeps to dot(normal, p) > w.</summary>
+        public NativeArray<float4>.ReadOnly HomePlanes => FishSimulation.Instance.GetHomePlanes(startIndex, simulatedCount);
 
         /// <summary>Changes the number of fish; all schools are re-spawned on the next Update.</summary>
         public void SetFishCount(int count)

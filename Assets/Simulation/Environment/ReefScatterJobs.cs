@@ -42,6 +42,8 @@ namespace SeaSim.Environment
         public float4x4 matrix;
         public float3 position;
         public float radius;        // footprint, for the overlap test
+        public float3 surfacePoint;  // the spot on the surface it grows from
+        public float3 surfaceNormal; // the surface's normal there, pointing into the water
     }
 
     static class ReefNoise
@@ -181,6 +183,8 @@ namespace SeaSim.Environment
             c.position = p - up * sinkDepth;
             c.matrix = float4x4.TRS(c.position, rotation, new float3(scale));
             c.radius = math.max(sp.boundsExtents.x, sp.boundsExtents.z) * scale * 0.8f;
+            c.surfacePoint = p;
+            c.surfaceNormal = normal;
 
             // The colony must stay out of the fish's swimming volume.
             float3 center = math.transform(c.matrix, sp.boundsCenter);

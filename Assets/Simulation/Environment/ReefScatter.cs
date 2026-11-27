@@ -209,6 +209,7 @@ namespace SeaSim.Environment
             placed.Clear();
             placedBounds.Clear();
             anemones.Clear();
+            anemoneSurfaces.Clear();
             AnemoneVersion++;
             DisposeSurfaces();
         }
@@ -238,10 +239,16 @@ namespace SeaSim.Environment
         }
 
         readonly List<Vector4> anemones = new List<Vector4>();
+        readonly List<Vector4> anemoneSurfaces = new List<Vector4>();
         int builtAnemonesNeeded = -1;
 
         /// <summary>The anemones grown for fish to live in: xyz = the top of the anemone (world), w = its radius (m).</summary>
         public IReadOnlyList<Vector4> Anemones => anemones;
+        /// <summary>
+        /// The surface each anemone of <see cref="Anemones"/> stands on, as a plane: xyz = its normal (pointing into the
+        /// water), w = the plane's offset (dot(normal, point)). The water side is dot(normal, p) > w.
+        /// </summary>
+        public IReadOnlyList<Vector4> AnemoneSurfaces => anemoneSurfaces;
         /// <summary>Increases every time the anemones are regrown, so the fish can find their new homes.</summary>
         public int AnemoneVersion { get; private set; }
 
@@ -509,6 +516,8 @@ namespace SeaSim.Environment
             builtVersion = e.Version;
             placed.Clear();
             placedBounds.Clear();
+            anemones.Clear();
+            anemoneSurfaces.Clear();
             PrepareSurfaces(e);
 
             float fieldOffset = seed * 3.17f;
@@ -618,6 +627,13 @@ namespace SeaSim.Environment
                     if (clones) cloneRoom[home]--;
                     if (kind == ReefKind.Anemone)
                     {
+                        // A home for the fish: the top of the anemone, its radius, and the surface it stands on.
+                        var b = meshes[c.species].bounds;
+                        var m = (Matrix4x4)c.matrix;
+                        var top = m.MultiplyPoint3x4(new Vector3(0f, b.max.y * 0.85f, 0f));
+                        anemones.Add(new Vector4(top.x, top.y, top.z, math.max(b.extents.x, b.extents.z) * m.GetColumn(0).magnitude));
+                        anemoneSurfaces.Add(new Vector4(c.surfaceNormal.x, c.surfaceNormal.y, c.surfaceNormal.z,
+                                                        math.dot(c.surfaceNormal, c.surfacePoint)));
                         // Each inhabited anemone buds a few clones around itself.
                         int index = homeSpots.Count;
                         homeSpots.Add(c.position);
@@ -697,19 +713,6 @@ namespace SeaSim.Environment
                 placedBounds.Add(bounds);
             }
 
-            // Homes for the fish that live in anemones: the top of each anemone and its radius.
-            anemones.Clear();
-            for (int s = 0; s < species.Count; s++)
-            {
-                if (species[s].kind != ReefKind.Anemone || meshes[s] == null) continue;
-                var b = meshes[s].bounds;
-                foreach (var m in matrices[s])
-                {
-                    float scale = m.GetColumn(0).magnitude;
-                    var top = m.MultiplyPoint3x4(new Vector3(0f, b.max.y * 0.85f, 0f));
-                    anemones.Add(new Vector4(top.x, top.y, top.z, math.max(b.extents.x, b.extents.z) * scale));
-                }
-            }
             AnemoneVersion++;
             Report = report.ToString();
             LastBuildMilliseconds = (Time.realtimeSinceStartup - startTime) * 1000f;
