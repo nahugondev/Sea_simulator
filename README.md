@@ -50,6 +50,7 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - Textures réelles projetées sur les trois axes (triplanaire) avec l'éclairage PBR d'URP ; une seconde lecture de la texture à une autre échelle casse la répétition du motif
 - Tous les réglages (taille, relief, contour, plateau) se font dans l'Inspector de l'objet `Enclave`
 - Génération en parallèle (**C# Job System** + **Burst**) : environ 50 ms pour les 350 000 sommets de l'enclave, au lieu de 5 s, donc les réglages se voient presque instantanément
+- **Les poissons nagent dans toute l'eau de l'enclave**, jusqu'aux falaises, au-dessus du sable et entre les coraux, sans jamais traverser la roche, l'épave ou un corail. Une grille 3D (*champ de distance*, cases de 50 cm) donne en chaque point la distance à la surface solide la plus proche ; chaque poisson la lit un peu devant lui pour tourner à temps, et ne la relit que lorsqu'il peut être près d'une surface. Construite une fois au lancement par des jobs Burst, elle coûte environ 0,2 ms par image avec 20 000 poissons (composant `SwimSpace` sur l'objet `Enclave`)
 
 ## Récif
 

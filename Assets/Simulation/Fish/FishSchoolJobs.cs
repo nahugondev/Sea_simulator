@@ -3,6 +3,7 @@ using Unity.Collections;
 using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
+using SeaSim.Environment;
 
 namespace SeaSim.Fish
 {
@@ -24,12 +25,21 @@ namespace SeaSim.Fish
         public float minimum;        // darkest a fish can get (0..1)
     }
 
-    /// <summary>The single swimming volume shared by every fish (the enclave's), with its soft containment margin.</summary>
+    /// <summary>
+    /// The single swimming volume shared by every fish (the enclave's), with its soft containment margin. With a
+    /// distance field of the rock (see <see cref="SeaSim.Environment.SwimSpace"/>), the volume only bounds the fish
+    /// from above: they swim through all the water, right up to the rock, the sand, the wreck and the corals.
+    /// </summary>
     public struct SwimVolumeData
     {
         public float3 center;
         public float3 extents;
         public float margin;
+        public int useField;           // 1 = the distance field holds the fish, not the sides and bottom of the volume
+        public float3 outerMin, outerMax; // the water the field covers (hard limit)
+        public float avoidance;        // distance from a surface at which fish start turning away (m)
+        public float clearance;        // closest a fish comes to a surface (body lengths)
+        public float lookAhead;        // how far ahead a fish looks for surfaces (s at its speed)
     }
 
     static class SearchOrder
@@ -82,6 +92,11 @@ namespace SeaSim.Fish
     {
         /// <summary>Closest a fish living in an anemone comes to the rock or sand under it, in body lengths (centre to surface).</summary>
         public const float HomeClearance = 0.5f;
+        /// <summary>
+        /// Safety margin (m) on the distance a fish keeps from the last time it read the distance field: the field is
+        /// read again before that distance, minus the way travelled since, could reach a surface.
+        /// </summary>
+        public const float SurfaceDistanceSlack = 1f;
 
         [ReadOnly] public NativeArray<int> order;
         [ReadOnly] public NativeArray<int> cellStart;
@@ -95,8 +110,10 @@ namespace SeaSim.Fish
         [ReadOnly] public NativeArray<float2> temperament;     // original index: x = nervousness, y = vigor
         [ReadOnly] public NativeArray<float4> homes;           // original index: top of its anemone, w = range (0 = none)
         [ReadOnly] public NativeArray<float4> homePlanes;      // original index: surface under its anemone (xyz normal, w offset)
+        [ReadOnly] public NativeArray<float> surfaceDistance;  // original index: lower bound of the distance to any surface (MotionJob)
         [ReadOnly] public NativeArray<SpeciesData> species;
         public SwimVolumeData volume;
+        public DistanceField field;
         public SchoolLightData schoolLight;
         [ReadOnly] public NativeArray<PredatorState> predators;
 
@@ -355,6 +372,22 @@ namespace SeaSim.Fish
                 float3 local = p - volume.center;
                 float3 inner = math.max(volume.extents - volume.margin, 0.01f);
                 float3 over = math.max(math.abs(local) - inner, 0f) / math.max(volume.margin, 0.01f);
+                if (volume.useField != 0)
+                {
+                    // Only the top of the volume still holds the fish; the rock, the sand, the wreck and the corals are
+                    // in the distance field. Read a little ahead, so a fish turns before it reaches them, and harder
+                    // the closer it gets.
+                    over = new float3(0f, local.y > 0f ? over.y : 0f, 0f);
+                    // Most fish are in open water: the field is only read when the point looked at could be within
+                    // reach of a surface (see surfaceDistance).
+                    float reachOfSurface = volume.clearance * lengthI + volume.avoidance;
+                    if (surfaceDistance[i] - speed * volume.lookAhead < reachOfSurface + SurfaceDistanceSlack)
+                    {
+                        float d = field.Sample(p + v * volume.lookAhead, out float3 gradient);
+                        float near = math.saturate(1f - (d - volume.clearance * lengthI) / math.max(volume.avoidance, 0.01f));
+                        if (near > 0f) accel += math.normalizesafe(gradient) * near * near * boids.boundsWeight * maxSteer;
+                    }
+                }
                 accel += -math.sign(local) * over * over * boids.boundsWeight * maxSteer;
             }
 
@@ -492,7 +525,11 @@ namespace SeaSim.Fish
         [ReadOnly] public NativeArray<int> fishSpecies;
         [ReadOnly] public NativeArray<float4> homes;          // top of its anemone, w = range (0 = no home)
         [ReadOnly] public NativeArray<float4> homePlanes;     // surface under its anemone: xyz = normal (into the water), w = offset
+        // A lower bound of the distance to any surface: exact when the field was read, then reduced by the way travelled
+        // (the distance cannot drop faster than the fish moves), so fish in open water read the field only now and then.
+        public NativeArray<float> surfaceDistance;
         public SwimVolumeData volume;
+        public DistanceField field;
         [ReadOnly] public NativeArray<SpeciesData> species;
         [WriteOnly] public NativeArray<Matrix4x4> matrices;
 
@@ -540,10 +577,13 @@ namespace SeaSim.Fish
             speed = math.clamp(speed, swim.minSpeed * L, swim.burstSpeed * L * temper.y);
 
             float3 v = dir * speed;
-            float3 p = positions[i] + v * deltaTime + corrections[i];
+            float3 oldP = positions[i];
+            float3 p = oldP + v * deltaTime + corrections[i];
             // Hard limit: whatever the steering did, a fish never leaves its swimming volume (the enclave walls
             // stand beyond it). The soft containment in SteerJob normally keeps fish well inside already.
+            // With the distance field, that volume is all the water it covers, below the top of the swimming volume.
             float3 low = volume.center - volume.extents, high = volume.center + volume.extents;
+            if (volume.useField != 0) { low = volume.outerMin; high = volume.outerMax; }
             float4 home = homes[i];
             if (home.w > 0f)
             {
@@ -564,6 +604,27 @@ namespace SeaSim.Fish
                     v -= plane.xyz * math.min(math.dot(v, plane.xyz), 0f);
                     dir = math.normalizesafe(v, dir);
                 }
+            }
+            if (volume.useField != 0)
+            {
+                // Never into the rock, the sand, the wreck or a coral: pushed back out to its clearance, losing the speed
+                // that carried it in (a fish living in an anemone may come as close as it does to its own rock).
+                float clearance = (home.w > 0f ? SteerJob.HomeClearance : volume.clearance) * L;
+                float bound = surfaceDistance[i] - math.distance(p, oldP);
+                // Read the field only when the fish could be within reach of a surface for the steering too.
+                if (bound < clearance + volume.avoidance + 2f * SteerJob.SurfaceDistanceSlack + speed * volume.lookAhead)
+                {
+                    bound = field.Sample(p, out float3 gradient);
+                    if (bound < clearance)
+                    {
+                        float3 n = math.normalizesafe(gradient, new float3(0f, 1f, 0f));
+                        p += n * (clearance - bound);
+                        v -= n * math.min(math.dot(v, n), 0f);
+                        dir = math.normalizesafe(v, dir);
+                        bound = clearance;
+                    }
+                }
+                surfaceDistance[i] = bound;
             }
             positions[i] = p;
             velocities[i] = v;

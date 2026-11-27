@@ -30,6 +30,15 @@ namespace SeaSim.Fish
         [Tooltip("Depth (m) of the band inside the volume's edges where fish start turning back.")]
         [SerializeField, Min(0.1f)] float volumeMargin = 4f;
 
+        [Header("Rock, sand, wreck and corals (when the enclave has a SwimSpace)")]
+        [Tooltip("Distance (m) from the rock, the sand, the wreck and the corals at which fish start turning away. " +
+                 "Without a SwimSpace, fish keep to the swimming volume instead.")]
+        [SerializeField, Min(0.1f)] float obstacleAvoidance = 2.5f;
+        [Tooltip("Closest a fish comes to them, in body lengths (from its centre to the surface).")]
+        [SerializeField, Min(0.1f)] float obstacleClearance = 1f;
+        [Tooltip("How far ahead a fish looks for them, in seconds at its current speed, so it turns before reaching them.")]
+        [SerializeField, Range(0f, 2f)] float lookAhead = 0.6f;
+
         [Header("Light inside schools")]
         [Tooltip("Share of the sunlight each fish in the cone above another one blocks. Light that crosses several " +
                  "layers of bodies is filtered several times, so the core and underside of a dense school get darker.")]
@@ -105,6 +114,9 @@ namespace SeaSim.Fish
         NativeArray<float4> homes;
         // The rock or sand under that anemone, as a plane: xyz = normal (into the water), w = offset. Fish stay on its water side.
         NativeArray<float4> homePlanes;
+        // Lower bound of each fish's distance to the rock, sand, wreck and corals, so the field is read only near them.
+        NativeArray<float> surfaceDistance;
+        int surfaceDistanceVersion = -1; // the field it was read from (reset to 0 when it changes or fish are moved)
         NativeArray<Matrix4x4> matrices;
         // Sorted spatial grid (see GridLayout): fish sorted by cell, with contiguous copies of their data.
         NativeArray<int> fishCell, order, cellStart, cellCursor;
@@ -163,6 +175,23 @@ namespace SeaSim.Fish
             }
         }
 
+        SeaSim.Environment.SwimSpace swimSpace;
+        NativeArray<float> noField; // stands in for the field when there is none (jobs need a created array)
+
+        /// <summary>
+        /// The distance field of the rock, sand, wreck and corals, from the enclave's <see cref="SeaSim.Environment.SwimSpace"/>
+        /// (built if needed). When there is none, a stand-in that is never read, and false.
+        /// </summary>
+        bool TryGetField(out SeaSim.Environment.DistanceField field)
+        {
+            var e = Enclave;
+            if (swimSpace == null || swimSpace.gameObject != e.gameObject) swimSpace = e.GetComponent<SeaSim.Environment.SwimSpace>();
+            if (swimSpace != null && swimSpace.isActiveAndEnabled && swimSpace.TryGetField(out field)) return true;
+            if (!noField.IsCreated) noField = new NativeArray<float>(8, Allocator.Persistent);
+            field = new SeaSim.Environment.DistanceField { distances = noField, dims = new int3(2), cellSize = 1f, invCellSize = 1f };
+            return false;
+        }
+
         /// <summary>The swimming volume shared by every fish (world space). False when the scene has no enclave.</summary>
         public bool TryGetSwimVolume(out Bounds volume)
         {
@@ -212,6 +241,7 @@ namespace SeaSim.Fish
         {
             handle.Complete();
             DisposeFish();
+            if (noField.IsCreated) noField.Dispose();
             retiredSwimBuffer?.Release();
             retiredSwimBuffer = null;
             foreach (var mesh in meshes.Values) if (mesh != null) Destroy(mesh);
@@ -249,7 +279,19 @@ namespace SeaSim.Fish
                 float maxLength = sp.MaxLength;
                 reach = math.max(reach, maxLength * (1f + 2f * sp.schooling.bodyRadius * math.max(1f, sp.schooling.bodyHeightRatio) + sp.schooling.personalSpace));
             }
-            drawBounds = new Bounds(swimVolume.center, swimVolume.size + Vector3.one * 2f);
+            // The water fish swim in: all of the enclave's (up to the top of the volume) when it has a distance field.
+            handle.Complete(); // last frame's jobs read the field, which may be rebuilt now
+            Bounds water = swimVolume;
+            bool hasField = TryGetField(out var field);
+            if (hasField) water = swimSpace.WaterBounds;
+            // The distances kept by the fish hold only for the field they were read from.
+            int fieldVersion = hasField ? swimSpace.Version : -1;
+            if (fieldVersion != surfaceDistanceVersion)
+            {
+                for (int i = 0; i < surfaceDistance.Length; i++) surfaceDistance[i] = 0f;
+                surfaceDistanceVersion = fieldVersion;
+            }
+            drawBounds = new Bounds(water.center, water.size + Vector3.one * 2f);
             // Fish living in anemones may be outside the volume, around their homes: draw them there too.
             if (homeBounds.size != Vector3.zero) drawBounds.Encapsulate(homeBounds);
             var schoolLightData = new SchoolLightData
@@ -260,9 +302,14 @@ namespace SeaSim.Fish
                 response = lightResponse,
                 minimum = minimumLight,
             };
-            var volumeData = new SwimVolumeData { center = swimVolume.center, extents = swimVolume.extents, margin = volumeMargin };
+            var volumeData = new SwimVolumeData
+            {
+                center = swimVolume.center, extents = swimVolume.extents, margin = volumeMargin,
+                useField = hasField ? 1 : 0, outerMin = water.min, outerMax = water.max,
+                avoidance = obstacleAvoidance, clearance = obstacleClearance, lookAhead = lookAhead,
+            };
 
-            var layout = GridLayout.Create(swimVolume.center, swimVolume.size, reach / ReachCells, MaxGridCells);
+            var layout = GridLayout.Create(water.center, water.size, reach / ReachCells, MaxGridCells);
             int nearCells = (int)math.ceil(reach * layout.invCellSize - 1e-4f);
             if (!cellStart.IsCreated || cellCursor.Length != layout.CellCount)
             {
@@ -311,8 +358,10 @@ namespace SeaSim.Fish
                 temperament = temperament,
                 homes = homes,
                 homePlanes = homePlanes,
+                surfaceDistance = surfaceDistance,
                 species = speciesData,
                 volume = volumeData,
+                field = field,
                 predators = predators,
                 desiredDirections = desiredDirections,
                 desiredSpeeds = desiredSpeeds,
@@ -343,7 +392,9 @@ namespace SeaSim.Fish
                 fishSpecies = fishSpecies,
                 homes = homes,
                 homePlanes = homePlanes,
+                surfaceDistance = surfaceDistance,
                 volume = volumeData,
+                field = field,
                 species = speciesData,
                 matrices = matrices,
                 deltaTime = dt,
@@ -446,6 +497,7 @@ namespace SeaSim.Fish
             swimStates = new NativeArray<float4>(n, Allocator.Persistent);
             homes = new NativeArray<float4>(n, Allocator.Persistent);
             homePlanes = new NativeArray<float4>(n, Allocator.Persistent);
+            surfaceDistance = new NativeArray<float>(n, Allocator.Persistent); // 0: read the field on the first step
             homesVersion = -1; // freshly spawned: the fish that live in anemones are placed at theirs (AssignHomes)
             matrices = new NativeArray<Matrix4x4>(n, Allocator.Persistent);
             fishCell = new NativeArray<int>(n, Allocator.Persistent);
@@ -552,11 +604,27 @@ namespace SeaSim.Fish
             float3 inner = math.max((float3)volume.extents - volumeMargin, 0.5f);
             int clusters = math.max(1, school.SpawnClusters);
 
+            // With a distance field, clusters start anywhere in the water, at every depth (fish mostly swim level, so
+            // that is where they stay), down to just above the sand: most of the cluster clear of the rock, the sand
+            // and the corals (the few fish spawned closer are pushed out on their first step).
+            bool hasField = TryGetField(out var field);
+            Bounds water = hasField ? swimSpace.WaterBounds : volume;
+            float3 waterLow = water.min, waterHigh = water.max;
+            waterHigh.y = volume.max.y - volumeMargin;
+            float clusterRadius = SpawnRadiusBL * species.length;
+
             var clusterCenters = new float3[clusters];
             var clusterHeadings = new float3[clusters];
             for (int c = 0; c < clusters; c++)
             {
                 clusterCenters[c] = center + rng.NextFloat3(-inner, inner) * 0.8f;
+                for (int attempt = 0; hasField && attempt < 64; attempt++)
+                {
+                    float3 candidate = rng.NextFloat3(waterLow, waterHigh);
+                    if (field.Sample(candidate, out _) < 1f + 0.5f * clusterRadius) continue;
+                    clusterCenters[c] = candidate;
+                    break;
+                }
                 var h = rng.NextFloat3Direction();
                 h.y *= 0.2f;
                 clusterHeadings[c] = math.normalizesafe(h);
@@ -608,6 +676,7 @@ namespace SeaSim.Fish
             if (swimStates.IsCreated) swimStates.Dispose();
             if (homes.IsCreated) homes.Dispose();
             if (homePlanes.IsCreated) homePlanes.Dispose();
+            if (surfaceDistance.IsCreated) surfaceDistance.Dispose();
             if (matrices.IsCreated) matrices.Dispose();
             if (fishCell.IsCreated) fishCell.Dispose();
             if (order.IsCreated) order.Dispose();

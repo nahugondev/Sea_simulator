@@ -450,6 +450,7 @@ MonoBehaviour:
   - {fileID: 143894069047590438, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
   optionalComponents:
   - {fileID: 913514709}
+  - {fileID: 1940940679}
   warmupFrames: 300
   measuredFrames: 300
   stepSeconds: 0.02
@@ -1475,6 +1476,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSimulation
   enclave: {fileID: 1940940675}
   volumeMargin: 4
+  obstacleAvoidance: 2.5
+  obstacleClearance: 1
+  lookAhead: 0.6
   schoolOpacity: 0.06
   shadeConeWidth: 1
   lightResponse: 3
@@ -1770,6 +1774,7 @@ GameObject:
   - component: {fileID: 1940940677}
   - component: {fileID: 1940940676}
   - component: {fileID: 1940940675}
+  - component: {fileID: 1940940679}
   m_Layer: 0
   m_Name: Enclave
   m_TagString: Untagged
@@ -1896,6 +1901,23 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1940940679
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1940940674}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f838c083bd1a06543b518212bc1d7985, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Environment.SwimSpace
+  cellSize: 0.5
+  solidObjects:
+  - {fileID: 1728057308}
+  reef: {fileID: 913514709}
+  coralSize: 0.8
 --- !u!1 &1953808922
 GameObject:
   m_ObjectHideFlags: 0

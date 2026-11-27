@@ -211,6 +211,7 @@ namespace SeaSim.Environment
             anemones.Clear();
             anemoneSurfaces.Clear();
             AnemoneVersion++;
+            Version++;
             DisposeSurfaces();
         }
 
@@ -251,6 +252,27 @@ namespace SeaSim.Environment
         public IReadOnlyList<Vector4> AnemoneSurfaces => anemoneSurfaces;
         /// <summary>Increases every time the anemones are regrown, so the fish can find their new homes.</summary>
         public int AnemoneVersion { get; private set; }
+        /// <summary>Increases every time the reef is regrown (or cleared), so what depends on it can follow.</summary>
+        public int Version { get; private set; }
+
+        /// <summary>Every coral colony as a bounding sphere (xyz = centre, w = radius, world space), for the fish to swim around.</summary>
+        public void GetCoralSpheres(List<Vector4> spheres)
+        {
+            spheres.Clear();
+            for (int s = 0; s < placed.Count && s < species.Count; s++)
+            {
+                if (species[s].kind != ReefKind.Coral || species[s].material == null) continue;
+                var mesh = MeshOf(species[s]);
+                if (mesh == null) continue;
+                var b = mesh.bounds;
+                float radius = Mathf.Max(b.extents.x, Mathf.Max(b.extents.y, b.extents.z));
+                foreach (var m in placed[s])
+                {
+                    var c = m.MultiplyPoint3x4(b.center);
+                    spheres.Add(new Vector4(c.x, c.y, c.z, radius * m.GetColumn(0).magnitude));
+                }
+            }
+        }
 
         /// <summary>One anemone per group of fish living in anemones, over every enabled school.</summary>
         static int AnemonesNeeded()
@@ -714,6 +736,7 @@ namespace SeaSim.Environment
             }
 
             AnemoneVersion++;
+            Version++;
             Report = report.ToString();
             LastBuildMilliseconds = (Time.realtimeSinceStartup - startTime) * 1000f;
         }

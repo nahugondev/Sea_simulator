@@ -157,7 +157,7 @@ namespace SeaSim.Environment
         }
 
         /// <summary>The Inspector settings, packed for the Burst jobs that build the mesh.</summary>
-        EnclaveShape Shape => new EnclaveShape
+        internal EnclaveShape Shape => new EnclaveShape
         {
             swimSize = swimSize,
             wallMargin = wallMargin, cornerRadius = cornerRadius, resolution = resolution,
