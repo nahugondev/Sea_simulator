@@ -62,7 +62,7 @@ namespace SeaSim.Menu
         // Following an animal: the camera that does it, the kind chosen in the picker, and the key hints shown meanwhile.
         FollowCamera followCamera;
         int followKind;
-        VisualElement followHud;
+        VisualElement followHud, crosshair, lookHint;
         Label followName;
 
         /// <summary>Finds the panel's elements (the UIDocument has built them by Start).</summary>
@@ -87,6 +87,8 @@ namespace SeaSim.Menu
             root.Q<Button>("close").clicked += () => SetOpen(false);
             keyHint.RegisterCallback<ClickEvent>(_ => SetOpen(true));
             followHud = root.Q("follow-hud");
+            crosshair = root.Q("crosshair");
+            lookHint = root.Q("look-hint");
             followName = root.Q<Label>("follow-name");
             followCamera = FindAnyObjectByType<FollowCamera>();
             // The mouse works the menu, not the camera, while over the panel (or the key hint).
@@ -404,6 +406,11 @@ namespace SeaSim.Menu
             bool following = followCamera != null && followCamera.Following;
             followHud.EnableInClassList("follow-hud--hidden", !following);
             if (following) followName.text = followCamera.TargetName;
+
+            // Mouse look: the aiming dot while the mouse turns the camera, the "click to look around" hint while it is free.
+            bool looking = MouseLook.Active && !open;
+            crosshair.EnableInClassList("crosshair--hidden", !looking || following);
+            lookHint.EnableInClassList("look-hint--hidden", looking || open);
 
             // Settings applied on release: once the slider has stopped and the button is up.
             var mouse = Mouse.current;

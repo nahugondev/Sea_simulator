@@ -283,7 +283,7 @@ namespace SeaSim.Menu
             ["water.blur"] = "Blur on distant things, as in water full of particles.",
             ["water.glow"] = "Halo around the sun when looking up toward the surface.",
             ["cam.speed"] = "How fast the camera moves. The mouse wheel changes it too, outside the menu.",
-            ["cam.sensitivity"] = "How fast the camera turns when the mouse moves (right button held).",
+            ["cam.sensitivity"] = "How fast the camera turns when the mouse moves.",
             ["time.speed"] = "Slows down or speeds up everything that moves: fish, sharks, light. The camera stays free.",
             ["time.pause"] = "Freezes the scene. The camera can still move around to look at it.",
         };

@@ -2,11 +2,18 @@
     <Style src="RuntimeMenu.uss" />
     <ui:VisualElement name="menu-root" class="menu-root" picking-mode="Ignore">
 
-        <!-- Shown while the menu is closed: which key opens it. -->
+        <!-- Shown while the menu is closed: which key opens it, and how to look around when the mouse is free. -->
         <ui:VisualElement name="key-hint" class="key-hint">
             <ui:Label name="key-name" text="Tab" class="keycap" />
             <ui:Label text="Settings" class="key-hint-label" />
+            <ui:VisualElement name="look-hint" class="look-hint" picking-mode="Ignore">
+                <ui:Label text="Click" class="keycap" picking-mode="Ignore" />
+                <ui:Label text="look around" class="key-hint-label" picking-mode="Ignore" />
+            </ui:VisualElement>
         </ui:VisualElement>
+
+        <!-- The point the view aims at while the mouse turns the camera: a click there follows that fish. -->
+        <ui:VisualElement name="crosshair" class="crosshair" picking-mode="Ignore" />
 
         <!-- The side panel. -->
         <ui:VisualElement name="panel" class="panel panel--closed">
@@ -43,7 +50,7 @@
                 <ui:Label text="distance" class="hint-label" picking-mode="Ignore" />
             </ui:VisualElement>
             <ui:VisualElement class="hint" picking-mode="Ignore">
-                <ui:Label text="Right click" class="keycap keycap--small" picking-mode="Ignore" />
+                <ui:Label text="Mouse" class="keycap keycap--small" picking-mode="Ignore" />
                 <ui:Label text="orbit" class="hint-label" picking-mode="Ignore" />
             </ui:VisualElement>
             <ui:VisualElement class="hint" picking-mode="Ignore">
