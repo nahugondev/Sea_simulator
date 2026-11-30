@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: StandardModel
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Test fish
+  scientificName: 
   material: {fileID: 2100000, guid: 63d1a41746789bb4d8c54e574ba9535c, type: 2}
   model: {fileID: 2004941784832329479, guid: ca9884259b84efd4a887397b7f153799, type: 3}
   modelForward: {x: 1, y: 0, z: 0}
@@ -57,3 +59,9 @@ MonoBehaviour:
     panicDecayTime: 2.5
     fleeWeight: 3
     cohesionDrop: 0.7
+  home:
+    livesInAnemone: 0
+    groupSize: 3.5
+    homeRange: 6
+    homeWeight: 4
+    schooling: 0.15

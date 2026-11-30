@@ -98,6 +98,14 @@ namespace SeaSim.Water
 
         public float SurfaceHeight => surfaceHeight;
 
+        // Settings changed while running (e.g. from the in-game menu): each applies at once.
+        /// <summary>Distance (m) over which the water absorbs each colour (red, green, blue): larger = clearer water.</summary>
+        public Vector3 AbsorptionDistance { get => absorptionDistance; set { absorptionDistance = value; Apply(); } }
+        public float ShaftIntensity { get => shaftIntensity; set { shaftIntensity = value; Apply(); } }
+        public float CausticsIntensity { get => causticsIntensity; set { causticsIntensity = value; Apply(); } }
+        public float BlurStrength { get => blurStrength; set { blurStrength = value; Apply(); } }
+        public float SunGlow { get => sunGlow; set { sunGlow = value; Apply(); } }
+
         void OnEnable() => Apply();
         void OnValidate() => Apply();
 

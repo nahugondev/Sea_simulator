@@ -12,6 +12,11 @@ namespace SeaSim.Fish
     [CreateAssetMenu(menuName = "SeaSim/Fish Species", fileName = "FishSpecies")]
     public class FishSpecies : ScriptableObject
     {
+        [Tooltip("Name shown to the viewer (e.g. in the in-game menu). The asset name is used when left empty.")]
+        public string displayName;
+        [Tooltip("Scientific name shown under it: the species, or only the genus or family when the model is not identified for sure.")]
+        public string scientificName;
+
         [Header("Look")]
         public Material material;
         [Tooltip("3D model of the fish (prefab or model asset, one static mesh). It is re-oriented, centred and scaled " +
@@ -31,15 +36,30 @@ namespace SeaSim.Fish
         [Tooltip("Size range of the young fish, as a fraction of the standard length (min, max).")]
         public Vector2 juvenileSize = new Vector2(0.3f, 0.45f);
 
+        /// <summary>The name to show: <see cref="displayName"/>, or the asset name.</summary>
+        public string DisplayName => string.IsNullOrWhiteSpace(displayName) ? name : displayName;
+
         /// <summary>Length (m) of the largest fish this species can have.</summary>
         public float MaxLength => length * Mathf.Max(1f + sizeVariation, juvenileSize.y);
 
         public SwimSettings swimming = SwimSettings.Default;
         public BoidSettings schooling = BoidSettings.Default;
         public EscapeSettings escape = EscapeSettings.Default;
+        public HomeSettings home = HomeSettings.Default;
 
         /// <summary>The behaviour settings, packed for the simulation jobs.</summary>
-        public SpeciesData ToData() => new SpeciesData { boids = schooling, swim = swimming, escape = escape };
+        public SpeciesData ToData() => new SpeciesData
+        {
+            boids = schooling, swim = swimming, escape = escape, home = home,
+            livesInAnemone = home.livesInAnemone ? 1 : 0,
+        };
+
+        /// <summary>
+        /// Number of anemones a school of <paramref name="fishCount"/> of this species needs: one per group. The reef
+        /// places that many, and the simulation spreads the school over them in the same number of groups.
+        /// </summary>
+        public int AnemoneGroups(int fishCount)
+            => !home.livesInAnemone || fishCount <= 0 ? 0 : Mathf.Max(1, Mathf.CeilToInt(fishCount / Mathf.Max(1f, home.groupSize)));
     }
 
     /// <summary>Per-species settings as read by the jobs (one entry per species, indexed by each fish's species index).</summary>
@@ -48,6 +68,36 @@ namespace SeaSim.Fish
         public BoidSettings boids;
         public SwimSettings swim;
         public EscapeSettings escape;
+        public HomeSettings home;
+        public int livesInAnemone; // home.livesInAnemone as an int (read in Burst jobs)
+    }
+
+    /// <summary>
+    /// Fish that live in a sea anemone instead of schooling, like clownfish: each small group (a breeding pair and a
+    /// few young) keeps to its own anemone, swims around it, and hides in its tentacles when a predator comes.
+    /// </summary>
+    [System.Serializable]
+    public struct HomeSettings
+    {
+        [Tooltip("Lives in a sea anemone (like clownfish) instead of schooling. The reef grows one anemone per group.")]
+        public bool livesInAnemone;
+        [Tooltip("Average number of fish sharing one anemone (in the wild: a breeding pair and a few young, 2 to 6).")]
+        [Range(1f, 8f)] public float groupSize;
+        [Tooltip("How far from its anemone a fish ventures (BL).")]
+        [Min(1f)] public float homeRange;
+        [Tooltip("How strongly a fish is drawn back once beyond its range, and drawn into the tentacles when alarmed.")]
+        [Min(0f)] public float homeWeight;
+        [Tooltip("How much a fish still follows its group mates (0 = not at all, 1 = like a schooling fish).")]
+        [Range(0f, 1f)] public float schooling;
+
+        public static HomeSettings Default => new HomeSettings
+        {
+            livesInAnemone = false,
+            groupSize = 3.5f,
+            homeRange = 6f,
+            homeWeight = 4f,
+            schooling = 0.15f,
+        };
     }
 
     /// <summary>How an individual fish moves. Speeds in body lengths per second (BL/s).</summary>

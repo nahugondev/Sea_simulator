@@ -24,6 +24,8 @@ namespace SeaSim.Benchmark
     {
         [Tooltip("Renderer features switched off one at a time to measure their cost (e.g. SSAO, underwater).")]
         [SerializeField] ScriptableRendererFeature[] optionalFeatures;
+        [Tooltip("Scene components switched off one at a time to measure their cost (e.g. the reef).")]
+        [SerializeField] Behaviour[] optionalComponents;
         [SerializeField, Min(1)] int warmupFrames = 300;
         [SerializeField, Min(1)] int measuredFrames = 300;
         [Tooltip("Fixed simulated time per frame (s), so results do not depend on the frame rate.")]
@@ -133,6 +135,20 @@ namespace SeaSim.Benchmark
                 if (feature == null) continue;
                 var f = feature;
                 list.Add(new Variant { name = "no_" + f.name, apply = () => f.SetActive(false), revert = () => f.SetActive(true) });
+            }
+            var reef = FindAnyObjectByType<SeaSim.Environment.ReefScatter>();
+            if (reef != null)
+                list.Add(new Variant
+                {
+                    name = "reef_full_shadows",
+                    apply = () => reef.UseShadowLods = false,
+                    revert = () => reef.UseShadowLods = true,
+                });
+            foreach (var component in optionalComponents)
+            {
+                if (component == null) continue;
+                var c = component;
+                list.Add(new Variant { name = "no_" + c.GetType().Name, apply = () => c.enabled = false, revert = () => c.enabled = true });
             }
             // Measured again last: a drift between the two all_on lines means the run order biases the results.
             list.Add(new Variant { name = "all_on_again", apply = () => { }, revert = () => { } });

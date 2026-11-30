@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish11
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Clark's anemonefish
+  scientificName: Amphiprion clarkii
   material: {fileID: 2100000, guid: e6b765ee27a45a342ac2722fa29d87b1, type: 2}
   model: {fileID: 6297598984381371501, guid: 3ab781d93ae26504f915fc7cee9f4c30, type: 3}
   modelForward: {x: 0, y: -1, z: 0}
@@ -57,3 +59,9 @@ MonoBehaviour:
     panicDecayTime: 2.5
     fleeWeight: 3
     cohesionDrop: 0.7
+  home:
+    livesInAnemone: 1
+    groupSize: 3.5
+    homeRange: 6
+    homeWeight: 4
+    schooling: 0.15

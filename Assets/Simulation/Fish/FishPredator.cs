@@ -115,6 +115,11 @@ namespace SeaSim.Fish
             copies.Clear();
         }
 
+        /// <summary>True for the copies made to reach <see cref="Count"/> (the scene's own predator is not one).</summary>
+        public bool IsCopy => isCopy;
+        /// <summary>Number of predators (this one and its copies). Can be changed while playing.</summary>
+        public int Count { get => count; set => count = Mathf.Clamp(value, 1, 20); }
+
         void Update()
         {
             // Count can be changed in the Inspector while playing.

@@ -72,11 +72,19 @@ namespace SeaSim.Fish
 
         public void Execute()
         {
+            // Two passes over the cells (most of them empty, so they cost more than the fish): count, then start.
             int cells = cellCursor.Length;
-            for (int c = 0; c <= cells; c++) cellStart[c] = 0;
-            for (int i = 0; i < fishCell.Length; i++) cellStart[fishCell[i] + 1]++;
-            for (int c = 1; c <= cells; c++) cellStart[c] += cellStart[c - 1];
-            for (int c = 0; c < cells; c++) cellCursor[c] = cellStart[c];
+            for (int c = 0; c < cells; c++) cellCursor[c] = 0;
+            for (int i = 0; i < fishCell.Length; i++) cellCursor[fishCell[i]]++;
+            int sum = 0;
+            for (int c = 0; c < cells; c++)
+            {
+                int count = cellCursor[c];
+                cellStart[c] = sum;
+                cellCursor[c] = sum;
+                sum += count;
+            }
+            cellStart[cells] = sum;
             for (int i = 0; i < fishCell.Length; i++) order[cellCursor[fishCell[i]]++] = i;
         }
     }

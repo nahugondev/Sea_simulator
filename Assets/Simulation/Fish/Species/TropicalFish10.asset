@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish10
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Convict surgeonfish
+  scientificName: Acanthurus triostegus
   material: {fileID: 2100000, guid: 868fdb39f53252d498cc3c579928b6a5, type: 2}
   model: {fileID: 6868754233734757144, guid: 7814ba37fc43c2149be8296c1ca74d41, type: 3}
   modelForward: {x: 0, y: -1, z: 0}
@@ -57,3 +59,9 @@ MonoBehaviour:
     panicDecayTime: 2.5
     fleeWeight: 3
     cohesionDrop: 0.7
+  home:
+    livesInAnemone: 0
+    groupSize: 3.5
+    homeRange: 6
+    homeWeight: 4
+    schooling: 0.15

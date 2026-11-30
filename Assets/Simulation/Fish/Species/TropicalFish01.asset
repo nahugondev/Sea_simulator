@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8aa71c9b183197f4f883a0d00ce49268, type: 3}
   m_Name: TropicalFish01
   m_EditorClassIdentifier: SeaSim.Simulation::SeaSim.Fish.FishSpecies
+  displayName: Sailfin tang
+  scientificName: Zebrasoma veliferum
   material: {fileID: 2100000, guid: aa9ea1a1ab95fdb4fb12e5b04bef5162, type: 2}
   model: {fileID: 8248022489905940185, guid: 6c55139bf4e0c684dbacad14e695b205, type: 3}
   modelForward: {x: 0, y: 1, z: 0}
@@ -57,3 +59,9 @@ MonoBehaviour:
     panicDecayTime: 2.5
     fleeWeight: 3
     cohesionDrop: 0.7
+  home:
+    livesInAnemone: 0
+    groupSize: 3.5
+    homeRange: 6
+    homeWeight: 4
+    schooling: 0.15
