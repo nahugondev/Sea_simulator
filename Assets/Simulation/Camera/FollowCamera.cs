@@ -247,7 +247,7 @@ namespace SeaSim.CameraControl
             desired = OutOfRock(target, desired);
 
             float k = 1f - Mathf.Exp(-followSharpness * dt);
-            transform.position = PushOutOfRock(Vector3.Lerp(transform.position, desired, k));
+            transform.position = CameraBounds.Keep(PushOutOfRock(Vector3.Lerp(transform.position, desired, k)));
             var look = Quaternion.LookRotation(target - transform.position, Vector3.up);
             transform.rotation = Quaternion.Slerp(transform.rotation, look, 1f - Mathf.Exp(-3f * followSharpness * dt));
         }

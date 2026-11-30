@@ -64,7 +64,11 @@ namespace SeaSim.CameraControl
             float speed = moveSpeed * (kb.leftShiftKey.isPressed ? boostMultiplier : 1f);
             Vector3 target = transform.TransformDirection(input.normalized) * speed;
             velocity = Vector3.Lerp(velocity, target, 1f - Mathf.Exp(-smoothing * Time.unscaledDeltaTime));
-            transform.position += velocity * Time.unscaledDeltaTime;
+            // Never out of the water the fish swim in: it slides along the rock and stops at the top of the zone.
+            Vector3 wanted = transform.position + velocity * Time.unscaledDeltaTime;
+            Vector3 kept = CameraBounds.Keep(wanted);
+            if (kept != wanted) velocity -= Vector3.Project(velocity, wanted - kept); // no pushing on against the edge
+            transform.position = kept;
         }
     }
 }

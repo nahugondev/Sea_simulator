@@ -268,8 +268,8 @@ namespace SeaSim.Environment
     }
 
     /// <summary>
-    /// Finds the water connected to the swimming volume (a flood fill from its middle that never crosses a surface),
-    /// then spreads the distances from the cells next to a surface to every other cell, separately in the water and in
+    /// Finds the water connected to the swimming volume (a flood fill from its middle through open water, then the
+    /// cells along the surfaces that touch it), then spreads the distances from the cells next to a surface to every other cell, separately in the water and in
     /// the solid (two chamfer sweeps over the 26 neighbours). Water ends up positive, everything else negative.
     /// </summary>
     [BurstCompile(CompileSynchronously = true)]
@@ -285,10 +285,13 @@ namespace SeaSim.Environment
         public void Execute()
         {
             int count = distances.Length;
-            // The middle of the swimming volume is open water; climb out of anything solid there, just in case.
+            // The middle of the swimming volume is open water; climb out of anything near a surface there, just in case.
             int3 s = math.clamp(seed, 0, dims - 1);
-            while (s.y < dims.y - 1 && distances[SwimSpaceMath.Index(s, dims)] < 0f) s.y++;
+            while (s.y < dims.y - 1 && distances[SwimSpaceMath.Index(s, dims)] != SwimSpaceMath.Unknown) s.y++;
 
+            // 1. Open water: the flood only goes through cells more than a cell away from any surface. Squeezing
+            //    through the cells next to a surface would let it leak through any narrow gap in the meshes (where the
+            //    foot of a cliff meets the sand, for instance) into the rock behind the cliffs.
             int head = 0, tail = 0;
             int start = SwimSpaceMath.Index(s, dims);
             inWater[start] = 1;
@@ -303,10 +306,29 @@ namespace SeaSim.Environment
                     n[k >> 1] += (k & 1) == 0 ? -1 : 1;
                     if (math.any(n < 0) || math.any(n >= dims)) continue;
                     int j = SwimSpaceMath.Index(n, dims);
-                    if (inWater[j] != 0 || distances[j] < 0f) continue; // never through a surface
+                    if (inWater[j] != 0 || distances[j] != SwimSpaceMath.Unknown) continue;
                     inWater[j] = 1;
                     queue[tail++] = j;
                 }
+            }
+            // 2. Then the cells next to a surface, on its water side, that touch that open water: two steps, so the
+            //    water reaches the surfaces without being able to travel along a gap.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float d = distances[i];
+                    if (inWater[i] != 0 || d == SwimSpaceMath.Unknown || d < 0f) continue;
+                    int3 c = SwimSpaceMath.Coords(i, dims);
+                    for (int k = 0; k < 6; k++)
+                    {
+                        int3 n = c;
+                        n[k >> 1] += (k & 1) == 0 ? -1 : 1;
+                        if (math.any(n < 0) || math.any(n >= dims)) continue;
+                        if (inWater[SwimSpaceMath.Index(n, dims)] == 1) { inWater[i] = 2; break; }
+                    }
+                }
+                for (int i = 0; i < count; i++) if (inWater[i] == 2) inWater[i] = 1;
             }
 
             // Distance to the surface, without sign: known next to the surfaces, spread from there.
