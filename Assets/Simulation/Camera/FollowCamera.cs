@@ -12,7 +12,7 @@ namespace SeaSim.CameraControl
     /// off meanwhile).
     /// - Pick the animal by clicking on it in the scene (the one nearest the line under the pointer), or a random one
     ///   of a kind (<see cref="Kinds"/>: each species, then the sharks) with <see cref="FollowRandom"/>.
-    /// - While following: the wheel sets the distance, the right button turns around the animal, and Escape or a
+    /// - While following: the wheel sets the distance, moving the mouse turns around the animal, and Escape or a
     ///   movement key lets go (the free camera starts again from where this one is).
     /// The camera never goes into the rock: it is pulled toward the animal where the swimming space's distance field
     /// says there is rock.
@@ -57,7 +57,6 @@ namespace SeaSim.CameraControl
 
         float distance, yawOffset, pitch;
         Vector3 heading = Vector3.forward;
-        bool orbiting;
 
         void Awake() => flyCamera = GetComponent<FlyCamera>();
 
@@ -166,7 +165,6 @@ namespace SeaSim.CameraControl
         {
             if (!following) return;
             following = false;
-            orbiting = false;
             school = null;
             predator = null;
             if (flyCamera != null) flyCamera.enabled = true;
@@ -207,8 +205,17 @@ namespace SeaSim.CameraControl
             var keyboard = Keyboard.current;
             if (mouse == null || keyboard == null) return;
 
-            // A click in the scene (not on the menu) picks the animal under the pointer.
-            if (mouse.leftButton.wasPressedThisFrame && !InterfaceFocus.PointerOver) TryPick(mouse.position.ReadValue());
+            // While following, this camera runs the cursor (the free camera is off).
+            if (following) MouseLook.UpdateCursor();
+
+            // A click in the scene picks an animal: the one at the centre of the screen while the mouse looks around
+            // (the cursor is captured), the one under the pointer while the menu is open. A click that only captured
+            // the cursor picks nothing.
+            if (mouse.leftButton.wasPressedThisFrame && !InterfaceFocus.PointerOver && MouseLook.CaptureClickFrame != Time.frameCount)
+            {
+                if (MouseLook.Active) TryPick(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
+                else if (InterfaceFocus.MenuOpen) TryPick(mouse.position.ReadValue());
+            }
             if (!following) return;
 
             // Escape or a movement key lets go.
@@ -216,19 +223,13 @@ namespace SeaSim.CameraControl
             if (keyboard.wKey.isPressed || keyboard.aKey.isPressed || keyboard.sKey.isPressed || keyboard.dKey.isPressed
                 || keyboard.qKey.isPressed || keyboard.eKey.isPressed) { Release(); return; }
 
-            // Wheel: distance. Right button: turn around the animal.
+            // Wheel: distance. Moving the mouse: turn around the animal.
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) > 0.01f && !InterfaceFocus.PointerOver)
                 distance *= scroll > 0f ? 1f / 1.15f : 1.15f;
-            if (!mouse.rightButton.isPressed) orbiting = false;
-            else if (mouse.rightButton.wasPressedThisFrame) orbiting = !InterfaceFocus.PointerOver;
-            if (orbiting)
-            {
-                float sensitivity = flyCamera != null ? flyCamera.LookSensitivity : 0.12f;
-                Vector2 delta = mouse.delta.ReadValue() * sensitivity;
-                yawOffset += delta.x;
-                pitch = Mathf.Clamp(pitch - delta.y, -60f, 80f);
-            }
+            Vector2 delta = MouseLook.Delta(flyCamera != null ? flyCamera.LookSensitivity : 0.12f);
+            yawOffset += delta.x;
+            pitch = Mathf.Clamp(pitch - delta.y, -60f, 80f);
         }
 
         void LateUpdate()

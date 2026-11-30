@@ -78,7 +78,7 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 - La touche **Tab** ouvre un panneau de réglages sur le côté (en anglais) ; une petite touche « Tab · Settings » rappelle en permanence comment l'ouvrir
 - Réglages en direct : nombre de poissons (total et par espèce), requins, cohésion des bancs, distance aux roches, taille de la zone et des falaises, densité des coraux et des algues, eau et lumière, caméra, vitesse de la simulation et pause
 - Chaque réglage modifié peut être remis à sa valeur d'origine (petite flèche), une info-bulle explique ce qu'il change, et un graphique montre le temps de chaque image
-- **Suivre un animal** : un clic sur un poisson (ou le requin) dans la scène, ou le choix d'une espèce dans le menu ; la molette règle la distance, le clic droit tourne autour, Échap le lâche
+- **Suivre un animal** : viser un poisson (ou le requin) avec le point au centre de l'écran et cliquer, ou choisir une espèce dans le menu ; la molette règle la distance, la souris tourne autour, Échap le lâche
 - Les espèces ont leur nom anglais et leur nom scientifique
 - Interface en **UI Toolkit** : la mise en page (UXML) et le style (USS) sont séparés du code, et les réglages sont décrits dans une simple table
 
@@ -88,7 +88,7 @@ Créer une scène sous-marine vivante et crédible, étape par étape, pour un p
 
 ## Le projet
 
-**Caméra :** clic droit pour regarder, ZQSD pour se déplacer, A/E pour descendre/monter, Maj pour accélérer, molette pour régler la vitesse.
+**Caméra :** la souris oriente la vue (le curseur est capturé ; Échap le libère, un clic dans la scène le reprend), ZQSD pour se déplacer, A/E pour descendre/monter, Maj pour accélérer, molette pour régler la vitesse.
 
 Les bancs sont regroupés sous l'objet `FishSchools` de la scène : chaque `FishSchool` définit une espèce et un nombre de poissons. Tous les bancs partagent une seule zone de nage, réglée sur l'objet `Enclave` (la marge où les poissons font demi-tour se règle sur `FishSimulation`). L'apparence et le comportement de chaque espèce se règlent dans son asset (`Assets/Simulation/Fish/Species/`), et les prédateurs sur l'objet `Predator`, rangé sous `Predators` (son réglage *Count* fixe le nombre de requins).
 

@@ -488,3 +488,29 @@
 .content .unity-scroll-view__vertical-scroller .unity-base-slider__dragger:active {
     background-color: rgb(93, 202, 165);
 }
+
+/* ---- Mouse look: aiming dot, and the hint shown while the mouse is free ---- */
+
+.crosshair {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    margin-top: -3px;
+    border-radius: 3px;
+    background-color: rgba(225, 245, 238, 0.7);
+    border-width: 1px;
+    border-color: rgba(4, 26, 32, 0.6);
+}
+
+.crosshair--hidden { display: none; }
+
+.look-hint {
+    flex-direction: row;
+    align-items: center;
+    margin-left: 16px;
+}
+
+.look-hint--hidden { display: none; }

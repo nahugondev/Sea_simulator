@@ -5,8 +5,8 @@ namespace SeaSim.CameraControl
 {
     /// <summary>
     /// Simple free-fly camera for exploring the simulation.
-    /// Hold right mouse button to look around; WASD/ZQSD (physical key positions) to move,
-    /// E/Space up, Q/Ctrl down (physical positions), Shift to go faster, mouse wheel to change speed.
+    /// The mouse looks around (the cursor is captured, see <see cref="MouseLook"/>); WASD/ZQSD (physical key
+    /// positions) to move, E/Space up, Q/Ctrl down (physical positions), Shift to go faster, mouse wheel to change speed.
     /// </summary>
     public class FlyCamera : MonoBehaviour
     {
@@ -22,7 +22,6 @@ namespace SeaSim.CameraControl
         public float MoveSpeed { get => moveSpeed; set => moveSpeed = Mathf.Clamp(value, 0.5f, 100f); }
         /// <summary>Degrees turned per pixel of mouse movement.</summary>
         public float LookSensitivity { get => lookSensitivity; set => lookSensitivity = Mathf.Max(0.01f, value); }
-        bool looking;
 
         void OnEnable()
         {
@@ -37,12 +36,11 @@ namespace SeaSim.CameraControl
             var mouse = Mouse.current;
             if (kb == null || mouse == null) return;
 
-            // A look that started in the scene goes on over the interface; one cannot start over it.
-            if (!mouse.rightButton.isPressed) looking = false;
-            else if (mouse.rightButton.wasPressedThisFrame) looking = !InterfaceFocus.PointerOver;
-            if (looking)
+            // The mouse turns the view whenever the cursor is captured (see MouseLook): no button to hold.
+            MouseLook.UpdateCursor();
+            Vector2 d = MouseLook.Delta(lookSensitivity);
+            if (d != Vector2.zero)
             {
-                Vector2 d = mouse.delta.ReadValue() * lookSensitivity;
                 yaw += d.x;
                 pitch = Mathf.Clamp(pitch - d.y, -89f, 89f);
                 transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
