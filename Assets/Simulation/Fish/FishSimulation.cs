@@ -412,6 +412,8 @@ namespace SeaSim.Fish
                 matrices = matrices,
                 deltaTime = dt,
             }.Schedule(fishCount, 64, steerJob);
+            // The swimming space must not change the field while these jobs read it (see SwimSpace.AddReader).
+            if (hasField) swimSpace.AddReader(handle);
 
             // Let the jobs run on worker threads while the main thread does other work.
             JobHandle.ScheduleBatchedJobs();
