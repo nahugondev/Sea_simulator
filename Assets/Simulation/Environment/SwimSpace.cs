@@ -67,8 +67,25 @@ namespace SeaSim.Environment
         void OnValidate() => dirty = true;
         void OnDisable() => Dispose();
 
+        // Jobs that read the field (the fish simulation's): it is only changed or freed once they are done.
+        JobHandle readers;
+
+        /// <summary>
+        /// Registers a job that reads the field (from <see cref="TryGetField"/>). Before the field is rebuilt or freed,
+        /// such jobs are completed: a rebuild can be triggered later in the same frame (by the camera, after the reef or
+        /// the enclave changed), while the fish jobs scheduled earlier in that frame are still reading it.
+        /// </summary>
+        public void AddReader(JobHandle job) => readers = JobHandle.CombineDependencies(readers, job);
+
+        void WaitForReaders()
+        {
+            readers.Complete();
+            readers = default;
+        }
+
         void Dispose()
         {
+            WaitForReaders();
             if (distances.IsCreated) distances.Dispose();
             if (baseDistances.IsCreated) baseDistances.Dispose();
             field = default;
@@ -93,6 +110,7 @@ namespace SeaSim.Environment
             int reefVersion = reef != null && reef.isActiveAndEnabled ? reef.Version : -1;
             bool rebuildBase = dirty || !baseDistances.IsCreated || builtEnclaveVersion != enclave.Version || ObjectsMoved();
             if (!rebuildBase && builtReefVersion == reefVersion) return;
+            WaitForReaders();
             float start = Time.realtimeSinceStartup;
             if (rebuildBase) BuildBase();
             AddCorals(reefVersion);
