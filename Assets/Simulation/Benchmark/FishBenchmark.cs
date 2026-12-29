@@ -161,6 +161,9 @@ namespace SeaSim.Benchmark
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = -1;
             Time.captureDeltaTime = stepSeconds; // fixed simulated time per frame, run as fast as possible
+            // The view must not move: the mouse turns the camera, and a click follows a fish.
+            foreach (var fly in FindObjectsByType<CameraControl.FlyCamera>(FindObjectsInactive.Exclude)) fly.enabled = false;
+            foreach (var follow in FindObjectsByType<CameraControl.FollowCamera>(FindObjectsInactive.Exclude)) follow.enabled = false;
             yield return null; // let every school register
 
             var schools = new List<FishSchool>(FishSchool.Active);
